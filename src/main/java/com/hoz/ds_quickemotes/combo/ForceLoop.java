@@ -31,13 +31,46 @@ public final class ForceLoop {
     private ForceLoop() { }
 
     /**
-     * 按 DS 原版规则判断目标是否可能全部激活（决定能否强制循环）：
-     * - 总槽位 ≤ 4（DS 只有 4 个表情槽）；
-     * - 非 blend（互斥层）最多 1 个——两个非 blend 无法共存，DS 的 beginPlayingEmote 会互相踢除。
-     * 不满足时说明"正常启用也无法全部生效"，强制循环同样按不动。
+     * 登记/清除强制目标。
+     * 登记时按 DS 原版规则做双重校验，不通过则拒绝（按不动）：
+     * - 本目标：成员 ≤ 4（DS 仅 4 个表情槽）且非 blend（互斥层）至多 1 个；
+     * - 全局预算：与现有全部强制目标的成员合计 ≤ 4（防止"逐个强制单表情"把总量叠加超限）。
+     *
+     * @return 是否被接受
      */
-    public static boolean canForce(final List<DragonEmote> emotes) {
-        if (emotes.isEmpty() || emotes.size() > MAX_EMOTES) {
+    public static boolean setForced(final List<DragonEmote> emotes, final boolean forced) {
+        if (emotes.isEmpty()) {
+            return false;
+        }
+
+        if (!forced) {
+            TARGETS.remove(keyOf(emotes));
+            return true;
+        }
+
+        String key = keyOf(emotes);
+
+        if (!isForceable(emotes)) {
+            return false;
+        }
+
+        int otherMembers = 0;
+        for (Map.Entry<String, List<DragonEmote>> entry : TARGETS.entrySet()) {
+            if (!entry.getKey().equals(key)) {
+                otherMembers += entry.getValue().size();
+            }
+        }
+
+        if (otherMembers + emotes.size() > MAX_EMOTES) {
+            return false; // 超出全局槽位预算：按不动
+        }
+
+        TARGETS.put(key, List.copyOf(emotes));
+        return true;
+    }
+
+    private static boolean isForceable(final List<DragonEmote> emotes) {
+        if (emotes.size() > MAX_EMOTES) {
             return false;
         }
 
@@ -53,18 +86,6 @@ public final class ForceLoop {
 
     public static boolean isForced(final List<DragonEmote> emotes) {
         return !emotes.isEmpty() && TARGETS.containsKey(keyOf(emotes));
-    }
-
-    public static void setForced(final List<DragonEmote> emotes, final boolean forced) {
-        if (emotes.isEmpty()) {
-            return;
-        }
-
-        if (forced) {
-            TARGETS.put(keyOf(emotes), List.copyOf(emotes));
-        } else {
-            TARGETS.remove(keyOf(emotes));
-        }
     }
 
     /** 用户手动停掉了某个成员（比如从完整轮盘关闭）→ 放弃所有包含它的强制目标 */

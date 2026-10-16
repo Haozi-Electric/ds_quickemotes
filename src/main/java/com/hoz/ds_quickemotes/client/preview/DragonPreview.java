@@ -7,13 +7,16 @@ import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvide
 import by.dragonsurvivalteam.dragonsurvival.common.entity.DragonEntity;
 import by.dragonsurvivalteam.dragonsurvival.registry.DSEntities;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEmote;
+import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,11 +111,24 @@ public final class DragonPreview {
         rotation.mul(Axis.XP.rotationDegrees(pitch * 10));
         rotation.rotateY((float) Math.toRadians(180 - yaw * 10));
 
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, -200); // 位于 UI 背后（DS 编辑器同款约定）
-        InventoryScreen.renderEntityInInventory(graphics, (float) (centerX + panX), (float) (bottomY + panY), scale,
-                new Vector3f(), rotation, null, dragon);
-        graphics.pose().popPose();
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        pose.translate(0, 0, -200); // 位于 UI 背后（DS 编辑器同款约定）
+        // 帧率解限：与 InventoryScreen.renderEntityInInventory 相同的摆位，但传入屏幕渲染的真实 partialTick。
+        // 原版 GUI 路径在内部把 partialTick 写死为 1.0F，导致 GeckoLib 的帧间插值失效
+        // （动画退化为每 tick 跳变的 ~20 次/秒；世界里的龙用的是逐帧真实 partialTick，所以更顺滑）。
+        pose.translate(centerX + panX, bottomY + panY, 50.0);
+        pose.scale(scale, scale, -scale);
+        pose.mulPose(rotation);
+
+        Lighting.setupForEntityInInventory();
+        EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        dispatcher.setRenderShadow(false);
+        RenderSystem.runAsFancy(() -> dispatcher.render(dragon, 0.0, 0.0, 0.0, 0.0F, partialTick, graphics.pose(), graphics.bufferSource(), 15728880));
+        graphics.flush();
+        dispatcher.setRenderShadow(true);
+        pose.popPose();
+        Lighting.setupFor3DItems();
     }
 
     private static boolean nonePlaying() {

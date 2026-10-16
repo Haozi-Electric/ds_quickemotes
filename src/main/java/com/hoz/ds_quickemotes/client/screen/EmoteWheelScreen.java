@@ -88,7 +88,7 @@ public class EmoteWheelScreen extends Screen {
 
         // 工具区（矩形排版、元素几何空隙等宽）：
         // 第一行 [ⓘ][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
-        int gap = 6;
+        int gap = 3;
         int itemHeight = 18;
 
         SimpleButton info = new SimpleButton(0, 0, itemHeight, itemHeight, Component.literal("ⓘ"), () -> { });
@@ -507,15 +507,13 @@ public class EmoteWheelScreen extends Screen {
                 if (entry.comboKey() != null) {
                     ComboActivation.deactivate(entry.comboKey());
                 }
-            } else if (ForceLoop.canForce(emotes)) {
-                // 按 DS 原版规则可全部激活（≤4 槽位、非 blend 至多 1 个）才允许强制
+            } else if (ForceLoop.setForced(emotes, true)) {
+                // 登记成功才启动：按 DS 槽位预算（全局 ≤4）与非 blend 互斥规则校验，不满足则按不动
                 DSEmoteBridge.startGroup(player, emotes);
-                ForceLoop.setForced(emotes, true);
                 if (entry.comboKey() != null) {
                     ComboActivation.activate(entry.comboKey());
                 }
             }
-            // 不可全部激活的目标：按不动（不启动、不标记，与"正常启用也无法全生效"一致）
             return;
         }
 
