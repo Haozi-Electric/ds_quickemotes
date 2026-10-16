@@ -281,16 +281,16 @@ public class EmoteWheelScreen extends Screen {
             return;
         }
 
-        List<String> lines = new ArrayList<>();
+        List<AttrLine> lines = new ArrayList<>();
         int widest = 0;
 
-        for (Component line : attributeLines(entry)) {
-            String text = line.getString();
+        for (AttrLine line : attributeLines(entry)) {
+            String text = line.text();
             String truncated = font.plainSubstrByWidth(text, maxWidth - 14);
             if (!truncated.equals(text)) {
                 truncated += "…";
             }
-            lines.add(truncated);
+            lines.add(new AttrLine(truncated, line.color()));
             widest = Math.max(widest, font.width(truncated));
         }
 
@@ -302,70 +302,85 @@ public class EmoteWheelScreen extends Screen {
         WheelStyle.panel(graphics, left, top, right, top + panelHeight, WheelStyle.FILL, WheelStyle.BORDER);
 
         int lineY = top + 5;
-        for (String line : lines) {
-            graphics.drawString(font, line, left + 6, lineY, WheelStyle.TEXT, true);
+        for (AttrLine line : lines) {
+            graphics.drawString(font, line.text(), left + 6, lineY, line.color(), true);
             lineY += 10;
         }
     }
 
-    private List<Component> attributeLines(final WheelEntry entry) {
-        List<Component> lines = new ArrayList<>();
+    /** 属性面板的一行：文本 + 颜色（状态行用指示灯同款配色） */
+    private record AttrLine(String text, int color) { }
+
+    private List<AttrLine> attributeLines(final WheelEntry entry) {
+        List<AttrLine> lines = new ArrayList<>();
 
         if (entry.emotes().isEmpty()) {
-            lines.add(Component.translatable("ds_quickemotes.attr.unavailable"));
+            lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.unavailable").getString(), WheelStyle.TEXT_DIM));
             return lines;
         }
 
         if (entry.comboKey() != null) {
-            lines.add(Component.translatable("ds_quickemotes.attr.combo_count", entry.emotes().size()));
+            lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.combo_count", entry.emotes().size()).getString(), WheelStyle.TEXT));
             for (DragonEmote emote : entry.emotes()) {
-                lines.add(Component.literal("· " + emote.name().getString()));
+                lines.add(new AttrLine("· " + emote.name().getString(), WheelStyle.TEXT));
             }
-            return lines;
-        }
-
-        DragonEmote emote = entry.emotes().get(0);
-        lines.add(attr("loops", yesNo(emote.loops())));
-
-        // 时长：表情未显式配置时按动画实际长度解析（tick → 秒）。
-        // 静态姿势类动画（无 animation_length 且关键帧只在 0 点）会被 GeckoLib 标成哨兵值 → 显示「持续」
-        double durationTicks = emote.duration();
-        if (durationTicks == DragonEmote.NO_DURATION && minecraft.player != null) {
-            durationTicks = DSEmoteBridge.animationLengthTicks(minecraft.player, emote);
-        }
-        Component duration;
-        if (durationTicks > 1_000_000) {
-            duration = Component.translatable("ds_quickemotes.attr.duration_endless");
-        } else if (durationTicks > 0) {
-            duration = Component.translatable("ds_quickemotes.attr.seconds", Component.literal(String.format("%.1f", durationTicks / 20.0)));
         } else {
-            duration = Component.translatable("ds_quickemotes.attr.duration_animation");
-        }
-        lines.add(attr("duration", duration));
+            DragonEmote emote = entry.emotes().get(0);
+            lines.add(attr("loops", yesNo(emote.loops())));
 
-        if (emote.speed() != DragonEmote.DEFAULT_SPEED) {
-            lines.add(attr("speed", Component.literal("×" + emote.speed())));
+            // 时长：表情未显式配置时按动画实际长度解析（tick → 秒）。
+            // 静态姿势类动画（无 animation_length 且关键帧只在 0 点）会被 GeckoLib 标成哨兵值 → 显示「持续」
+            double durationTicks = emote.duration();
+            if (durationTicks == DragonEmote.NO_DURATION && minecraft.player != null) {
+                durationTicks = DSEmoteBridge.animationLengthTicks(minecraft.player, emote);
+            }
+            Component duration;
+            if (durationTicks > 1_000_000) {
+                duration = Component.translatable("ds_quickemotes.attr.duration_endless");
+            } else if (durationTicks > 0) {
+                duration = Component.translatable("ds_quickemotes.attr.seconds", Component.literal(String.format("%.1f", durationTicks / 20.0)));
+            } else {
+                duration = Component.translatable("ds_quickemotes.attr.duration_animation");
+            }
+            lines.add(attr("duration", duration));
+
+            if (emote.speed() != DragonEmote.DEFAULT_SPEED) {
+                lines.add(attr("speed", Component.literal("×" + emote.speed())));
+            }
+
+            lines.add(attr("blend", yesNo(emote.blend())));
+            lines.add(attr("can_move", yesNo(emote.canMove())));
+            lines.add(attr("sound", yesNo(emote.sound().isPresent())));
+
+            if (emote.locksHead()) {
+                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.locks_head").getString(), WheelStyle.TEXT));
+            }
+            if (emote.locksTail()) {
+                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.locks_tail").getString(), WheelStyle.TEXT));
+            }
+            if (emote.thirdPerson()) {
+                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.third_person").getString(), WheelStyle.TEXT));
+            }
         }
 
-        lines.add(attr("blend", yesNo(emote.blend())));
-        lines.add(attr("can_move", yesNo(emote.canMove())));
-        lines.add(attr("sound", yesNo(emote.sound().isPresent())));
-
-        if (emote.locksHead()) {
-            lines.add(Component.translatable("ds_quickemotes.attr.locks_head"));
-        }
-        if (emote.locksTail()) {
-            lines.add(Component.translatable("ds_quickemotes.attr.locks_tail"));
-        }
-        if (emote.thirdPerson()) {
-            lines.add(Component.translatable("ds_quickemotes.attr.third_person"));
+        // 尾行：使用状态（强制循环中 优先于 使用中；都不满足则不显示）
+        Player player = minecraft.player;
+        if (ForceLoop.isForced(entry.emotes())) {
+            lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.status_forced").getString(), WheelRenderer.COLOR_INDICATOR_FORCED));
+        } else if (player != null) {
+            boolean inUse = entry.comboKey() != null
+                    ? ComboActivation.isActive(entry.comboKey())
+                    : entry.emotes().stream().anyMatch(emote -> DSEmoteBridge.isPlaying(player, emote));
+            if (inUse) {
+                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.status_active").getString(), WheelRenderer.COLOR_INDICATOR));
+            }
         }
 
         return lines;
     }
 
-    private static Component attr(final String key, final Component value) {
-        return Component.translatable("ds_quickemotes.attr." + key, value);
+    private static AttrLine attr(final String key, final Component value) {
+        return new AttrLine(Component.translatable("ds_quickemotes.attr." + key, value).getString(), WheelStyle.TEXT);
     }
 
     private static Component yesNo(final boolean value) {
