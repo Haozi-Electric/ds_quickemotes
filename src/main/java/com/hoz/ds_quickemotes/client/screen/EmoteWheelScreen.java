@@ -1,0 +1,691 @@
+package com.hoz.ds_quickemotes.client.screen;
+
+import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEmote;
+import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
+import com.hoz.ds_quickemotes.client.QuickEmoteKeybinds;
+import com.hoz.ds_quickemotes.client.WheelMode;
+import com.hoz.ds_quickemotes.client.preview.DragonPreview;
+import com.hoz.ds_quickemotes.client.wheel.WheelLayout;
+import com.hoz.ds_quickemotes.client.wheel.WheelMemory;
+import com.hoz.ds_quickemotes.client.wheel.WheelRenderer;
+import com.hoz.ds_quickemotes.combo.ComboActivation;
+import com.hoz.ds_quickemotes.combo.EmoteCombo;
+import com.hoz.ds_quickemotes.combo.EmoteComboStore;
+import com.hoz.ds_quickemotes.combo.ForceLoop;
+import com.hoz.ds_quickemotes.client.widget.SimpleButton;
+import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
+import com.hoz.ds_quickemotes.client.widget.WheelStyle;
+import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 表情轮盘屏幕。
+ * 交互防呆：只有「松开触发键」路径会应用表情；Esc、切屏（removed()）一律不应用；
+ * 本轮发生过「扇区点击」则松开触发键只关屏（clickedThisSession，实例每轮新建天然重置）。
+ */
+public class EmoteWheelScreen extends Screen {
+    /** 顶部悬停名称预留高度 */
+    private static final int TOP_RESERVE = 26;
+    /** 底部（页码 + 控件行 + 编辑按钮）预留高度 */
+    private static final int BOTTOM_RESERVE = 76;
+    private static final String CANCEL_LABEL = "取消所有表情";
+    /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
+    private static final int EDIT_BUTTON_WIDTH = 120;
+
+    private final WheelMode mode;
+    private int page;
+    private double wheelRadius = 80;
+    private boolean clickedThisSession;
+    private SimpleButton styleButton;
+
+    // 预览区（每帧在 render 中更新）与拖拽状态
+    private boolean previewVisible;
+    private double previewLeft;
+    private double previewTop;
+    private double previewRight;
+    private double previewBottom;
+    private boolean draggingRotate;
+    private boolean draggingPan;
+
+    public EmoteWheelScreen(final WheelMode mode) {
+        super(Component.empty());
+        this.mode = mode;
+    }
+
+    // ------------------------------------------------------------ 生命周期
+
+    @Override
+    protected void init() {
+        // 光标从轮盘中心出现（GUI 坐标 → 窗口像素坐标）
+        Window window = minecraft.getWindow();
+        double centerX = width / 2.0 * window.getScreenWidth() / window.getGuiScaledWidth();
+        double centerY = height / 2.0 * window.getScreenHeight() / window.getGuiScaledHeight();
+        InputConstants.grabOrReleaseMouse(window.getWindow(), GLFW.GLFW_CURSOR_NORMAL, centerX, centerY);
+
+        wheelRadius = computeRadius();
+        page = Mth.clamp(WheelMemory.get(memoryKey()), 0, pageCount() - 1);
+
+        // 挂起 DS 全局表情快捷键：其监听在"非 DS 表情界面"的任意界面都会触发绑定表情
+        // （例如绑定在鼠标左键上的表情会让每次点击都误触发、并干扰我们的同实例 toggle）
+        DSEmoteBridge.suspendEmoteKeybinds();
+
+        // 底部行基于名义半径定位（与文字排布模式无关，避免切换样式时控件跳动）
+        int bottomY = height / 2 + (int) wheelRadius;
+
+        // 第三行：控件行——文字排布切换 + 预览锁定（简约样式）
+        styleButton = new SimpleButton(0, 0, 80, 16, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
+        styleButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.style_tooltip")));
+
+        // 预览锁定：直接读写配置项（可记忆，与配置界面同一数据源）
+        SimpleToggle previewLock = new SimpleToggle(0, 0, Component.translatable("ds_quickemotes.wheel.lock_preview"), QuickEmotesConfig.PREVIEW_LOCK.get(), checked -> {
+            QuickEmotesConfig.PREVIEW_LOCK.set(checked);
+            QuickEmotesConfig.SPEC.save();
+        });
+        previewLock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.lock_preview_tooltip")));
+
+        int controlsWidth = styleButton.getWidth() + 8 + previewLock.getWidth();
+        int controlsX = width / 2 - controlsWidth / 2;
+        styleButton.setPosition(controlsX, bottomY + 26);
+        previewLock.setPosition(controlsX + styleButton.getWidth() + 8, bottomY + 26);
+        addRenderableWidget(styleButton);
+        addRenderableWidget(previewLock);
+
+        // 第四行：打开组合编辑器（点击进入，而不是松开应用；由控件优先消费点击）
+        addRenderableWidget(new SimpleButton(width / 2 - EDIT_BUTTON_WIDTH / 2, bottomY + 48, EDIT_BUTTON_WIDTH, 20,
+                Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen())));
+    }
+
+    /** 直接在配置里切换文字排布方式（与配置界面同一数据源），并立即持久化 */
+    private void toggleLabelStyle() {
+        QuickEmotesConfig.LabelStyle next = QuickEmotesConfig.LABEL_STYLE.get() == QuickEmotesConfig.LabelStyle.RADIAL
+                ? QuickEmotesConfig.LabelStyle.FLOATING
+                : QuickEmotesConfig.LabelStyle.RADIAL;
+        QuickEmotesConfig.LABEL_STYLE.set(next);
+        QuickEmotesConfig.SPEC.save();
+
+        if (styleButton != null) {
+            styleButton.setMessage(styleLabel(next));
+        }
+    }
+
+    /** 样式按钮的短标签（配置界面里仍用完整名称） */
+    private static Component styleLabel(final QuickEmotesConfig.LabelStyle style) {
+        return Component.translatable(style == QuickEmotesConfig.LabelStyle.FLOATING
+                ? "ds_quickemotes.wheel.style_floating"
+                : "ds_quickemotes.wheel.style_radial");
+    }
+
+    @Override
+    public void removed() {
+        // 记下关闭时的页码（Esc、应用、切屏都会经过这里）
+        WheelMemory.set(memoryKey(), page);
+
+        // 恢复被挂起的 DS 全局表情快捷键
+        DSEmoteBridge.restoreEmoteKeybinds();
+
+        super.removed();
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public void renderBackground(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+        // 世界保持可见：不绘制原版暗化背景
+    }
+
+    // ------------------------------------------------------------ 渲染
+
+    @Override
+    public void render(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+        Player player = minecraft.player;
+        int centerX = width / 2;
+        int centerY = height / 2;
+        WheelLayout layout = currentLayout();
+        List<WheelEntry> entries = currentEntries();
+        List<WheelRenderer.Slot> slots = buildSlots(layout, entries);
+        int hovered = layout.sectorAt(mouseX - centerX, mouseY - centerY);
+        WheelEntry hoveredEntry = hovered > 0 && hovered - 1 < entries.size() ? entries.get(hovered - 1) : null;
+
+        // 左右元素几何：径向模式紧贴轮盘；悬浮模式贴屏幕边缘，给悬浮文字让出中央走廊（避免大量重叠）
+        QuickEmotesConfig.LabelStyle labelStyle = QuickEmotesConfig.LABEL_STYLE.get();
+        boolean floating = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
+        int outer = (int) layout.outerRadius();
+        int sideHeight = Mth.clamp((int) (layout.outerRadius() * 1.5), 80, height - 24);
+        int sideTop = centerY - sideHeight / 2;
+        int sideElementWidth = Mth.clamp((int) (layout.outerRadius() * 1.3), 100, 140);
+
+        int leftPanelLeft;
+        int leftPanelRight;
+        int rightPanelLeft;
+        int rightPanelRight;
+
+        if (floating) {
+            // 悬浮模式：两侧元素的近轮盘边与轮盘外缘保持「一个编辑按钮宽度」的标准间距（外扩受屏幕约束）
+            leftPanelRight = centerX - outer - EDIT_BUTTON_WIDTH;
+            leftPanelLeft = Math.max(4, leftPanelRight - sideElementWidth);
+            rightPanelLeft = centerX + outer + EDIT_BUTTON_WIDTH;
+            rightPanelRight = Math.min(rightPanelLeft + sideElementWidth, width - 4);
+        } else {
+            leftPanelRight = centerX - outer - 12;
+            leftPanelLeft = leftPanelRight - sideElementWidth;
+            rightPanelLeft = centerX + outer + 12;
+            rightPanelRight = Math.min(rightPanelLeft + sideElementWidth, width - 4);
+        }
+
+        boolean infoPanelSpace = leftPanelRight - leftPanelLeft >= 60;
+        boolean showPreview = rightPanelRight - rightPanelLeft >= 70 && player != null;
+
+        // 悬浮文字的横向走廊（被两侧元素夹出）；极窄屏时放弃走廊，交给文字自身截断
+        int labelLeftBound = infoPanelSpace ? leftPanelRight + 6 : 4;
+        int labelRightBound = showPreview ? rightPanelLeft - 6 : width - 4;
+        if (labelRightBound - labelLeftBound < 60) {
+            labelLeftBound = 4;
+            labelRightBound = width - 4;
+        }
+
+        previewLeft = rightPanelLeft;
+        previewTop = sideTop;
+        previewRight = rightPanelRight;
+        previewBottom = sideTop + sideHeight;
+        previewVisible = showPreview;
+
+        // 预览龙最先渲染（自身负 z 后移）→ 完全位于所有 UI 元素背后，穿模也不会挡住 UI
+        if (showPreview) {
+            // 预览目标：悬停「取消所有表情」扇区 = 主动复位为站桩；
+            // 预览锁定：勾选时鼠标移出扇区后保持最后的目标（null = 不更新）
+            List<DragonEmote> previewTarget;
+            if (hovered == WheelLayout.CANCEL_SECTOR) {
+                previewTarget = List.of();
+            } else if (hoveredEntry != null) {
+                previewTarget = hoveredEntry.emotes();
+            } else {
+                previewTarget = QuickEmotesConfig.PREVIEW_LOCK.get() ? null : List.of();
+            }
+
+            if (previewTarget != null) {
+                DragonPreview.setTarget(player, previewTarget);
+            }
+
+            int previewCenterX = (rightPanelLeft + rightPanelRight) / 2;
+            float previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
+            DragonPreview.render(graphics, player, partialTick, previewCenterX, sideTop + sideHeight - 18, previewScale);
+        }
+
+        // 轮盘本体（内部自带 flush）
+        WheelRenderer.render(graphics, layout, centerX, centerY, hovered, slots, labelStyle, labelLeftBound, labelRightBound);
+
+        // 顶部悬停名称（放大）
+        drawHeaderLabel(graphics, hovered >= 0 ? slots.get(hovered).label() : "", centerX, centerY - outer - 25);
+
+        // 左侧：紧凑属性面板（宽高随内容、相对圆心上下居中、程序化背景）
+        if (infoPanelSpace) {
+            renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, hoveredEntry);
+        }
+
+        // 底部第一行：页码（基于名义半径，与控件行/按钮对齐）
+        graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, centerY + (int) wheelRadius + 12, 0xFFFFFF);
+
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void drawHeaderLabel(final GuiGraphics graphics, final String text, final int centerX, final int topY) {
+        if (text.isEmpty()) {
+            return;
+        }
+
+        float scale = 1.5f;
+        int scaledWidth = (int) (font.width(text) * scale);
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        pose.translate(centerX - scaledWidth / 2.0, topY, 0);
+        pose.scale(scale, scale, 1);
+        graphics.drawString(font, text, 0, 0, 0xFFFFFF, true);
+        pose.popPose();
+    }
+
+    /** 紧凑属性面板：宽度随内容、高度随行数，相对轮盘圆心上下居中，程序化暗色背景 + 细描边 */
+    private void renderInfoPanel(final GuiGraphics graphics, final int right, final int maxWidth, final WheelEntry entry) {
+        if (entry == null) {
+            return;
+        }
+
+        List<String> lines = new ArrayList<>();
+        int widest = 0;
+
+        for (Component line : attributeLines(entry)) {
+            String text = line.getString();
+            String truncated = font.plainSubstrByWidth(text, maxWidth - 14);
+            if (!truncated.equals(text)) {
+                truncated += "…";
+            }
+            lines.add(truncated);
+            widest = Math.max(widest, font.width(truncated));
+        }
+
+        int panelWidth = Mth.clamp(widest + 12, 60, maxWidth);
+        int panelHeight = lines.size() * 10 + 8;
+        int left = right - panelWidth;
+        int top = Mth.clamp(height / 2 - panelHeight / 2, 4, Math.max(4, height - 4 - panelHeight));
+
+        WheelStyle.panel(graphics, left, top, right, top + panelHeight, WheelStyle.FILL, WheelStyle.BORDER);
+
+        int lineY = top + 5;
+        for (String line : lines) {
+            graphics.drawString(font, line, left + 6, lineY, WheelStyle.TEXT, true);
+            lineY += 10;
+        }
+    }
+
+    private List<Component> attributeLines(final WheelEntry entry) {
+        List<Component> lines = new ArrayList<>();
+
+        if (entry.emotes().isEmpty()) {
+            lines.add(Component.translatable("ds_quickemotes.attr.unavailable"));
+            return lines;
+        }
+
+        if (entry.comboKey() != null) {
+            lines.add(Component.translatable("ds_quickemotes.attr.combo_count", entry.emotes().size()));
+            for (DragonEmote emote : entry.emotes()) {
+                lines.add(Component.literal("· " + emote.name().getString()));
+            }
+            return lines;
+        }
+
+        DragonEmote emote = entry.emotes().get(0);
+        lines.add(attr("loops", yesNo(emote.loops())));
+
+        // 时长：表情未显式配置时按动画实际长度解析（tick → 秒）。
+        // 静态姿势类动画（无 animation_length 且关键帧只在 0 点）会被 GeckoLib 标成哨兵值 → 显示「持续」
+        double durationTicks = emote.duration();
+        if (durationTicks == DragonEmote.NO_DURATION && minecraft.player != null) {
+            durationTicks = DSEmoteBridge.animationLengthTicks(minecraft.player, emote);
+        }
+        Component duration;
+        if (durationTicks > 1_000_000) {
+            duration = Component.translatable("ds_quickemotes.attr.duration_endless");
+        } else if (durationTicks > 0) {
+            duration = Component.translatable("ds_quickemotes.attr.seconds", Component.literal(String.format("%.1f", durationTicks / 20.0)));
+        } else {
+            duration = Component.translatable("ds_quickemotes.attr.duration_animation");
+        }
+        lines.add(attr("duration", duration));
+
+        if (emote.speed() != DragonEmote.DEFAULT_SPEED) {
+            lines.add(attr("speed", Component.literal("×" + emote.speed())));
+        }
+
+        lines.add(attr("blend", yesNo(emote.blend())));
+        lines.add(attr("can_move", yesNo(emote.canMove())));
+        lines.add(attr("sound", yesNo(emote.sound().isPresent())));
+
+        if (emote.locksHead()) {
+            lines.add(Component.translatable("ds_quickemotes.attr.locks_head"));
+        }
+        if (emote.locksTail()) {
+            lines.add(Component.translatable("ds_quickemotes.attr.locks_tail"));
+        }
+        if (emote.thirdPerson()) {
+            lines.add(Component.translatable("ds_quickemotes.attr.third_person"));
+        }
+
+        return lines;
+    }
+
+    private static Component attr(final String key, final Component value) {
+        return Component.translatable("ds_quickemotes.attr." + key, value);
+    }
+
+    private static Component yesNo(final boolean value) {
+        return Component.translatable(value ? "ds_quickemotes.attr.yes" : "ds_quickemotes.attr.no");
+    }
+
+    // ------------------------------------------------------------ 输入
+
+    @Override
+    public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
+        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
+                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode)) {
+            applyHoveredAndClose();
+            return true;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseReleased(final double mouseX, final double mouseY, final int button) {
+        if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            draggingRotate = false;
+            return true;
+        }
+        if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            draggingPan = false;
+            return true;
+        }
+        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
+                || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+            applyHoveredAndClose();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(final double mouseX, final double mouseY, final int button, final double dragX, final double dragY) {
+        if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            // 预览区内左键拖拽 = 旋转（横向自旋、纵向翻转，无死区）
+            DragonPreview.addRotation((float) (-dragX / 5.0), (float) (-dragY / 5.0));
+            return true;
+        }
+        if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            // 预览区内右键拖拽 = 平移（限制在预览框内；滚轮保留给翻页，不做缩放）
+            DragonPreview.addPan(dragX, dragY, (previewRight - previewLeft) / 2, (previewBottom - previewTop) / 2);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+        // 控件（编辑按钮等）优先消费点击，避免误触扇区切换
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+
+        // 预览区内按下：左键 = 开始旋转、右键 = 开始平移（仅预览矩形内生效，不影响其它区域）
+        if (previewVisible
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && mouseX >= previewLeft && mouseX <= previewRight
+                && mouseY >= previewTop && mouseY <= previewBottom) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                draggingRotate = true;
+            } else {
+                draggingPan = true;
+            }
+            return true;
+        }
+
+        // 扇区点击 = 直接切换（左键=普通开关，右键=强制循环开关；编辑按钮的点击不会走到这里）
+        if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+            WheelLayout layout = currentLayout();
+            int sector = layout.sectorAt(mouseX - width / 2.0, mouseY - height / 2.0);
+
+            if (sector >= 0) {
+                applySector(sector, button == GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+                clickedThisSession = true;
+                // 与原版按钮一致的点击音效
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean mouseScrolled(final double mouseX, final double mouseY, final double scrollX, final double scrollY) {
+        if (scrollY != 0 && pageCount() > 1) {
+            page = Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    // ------------------------------------------------------------ 应用
+
+    private void applyHoveredAndClose() {
+        if (!clickedThisSession) {
+            WheelLayout layout = currentLayout();
+            applySector(layout.sectorAt(mouseGuiX() - width / 2.0, mouseGuiY() - height / 2.0), false);
+        }
+
+        clickedThisSession = false; // 不影响下一轮（屏幕实例本就每轮新建）
+        minecraft.setScreen(null);
+    }
+
+    private void applySector(final int sector, final boolean forceToggle) {
+        Player player = minecraft.player;
+        if (player == null || sector < 0) {
+            return;
+        }
+
+        if (sector == WheelLayout.CANCEL_SECTOR) {
+            ComboActivation.clear();
+            ForceLoop.clear();
+            DSEmoteBridge.stopAll(player);
+            return;
+        }
+
+        List<WheelEntry> entries = currentEntries();
+        int index = sector - 1;
+        if (index >= entries.size()) {
+            return;
+        }
+
+        WheelEntry entry = entries.get(index);
+        List<DragonEmote> emotes = entry.emotes();
+
+        // 右键：强制循环开关（强制中再右键 = 与普通取消一致，直接停止并清除）
+        if (forceToggle) {
+            if (ForceLoop.isForced(emotes)) {
+                DSEmoteBridge.stopGroup(player, emotes);
+                ForceLoop.setForced(emotes, false);
+                if (entry.comboKey() != null) {
+                    ComboActivation.deactivate(entry.comboKey());
+                }
+            } else {
+                DSEmoteBridge.startGroup(player, emotes);
+                ForceLoop.setForced(emotes, true);
+                if (entry.comboKey() != null) {
+                    ComboActivation.activate(entry.comboKey());
+                }
+            }
+            return;
+        }
+
+        if (entry.comboKey() == null) {
+            // 完整轮盘单表情：按「是否在播」切换；手动操作即放弃相关强制
+            DSEmoteBridge.toggleGroup(player, emotes);
+            for (DragonEmote emote : emotes) {
+                ForceLoop.removeContaining(emote);
+            }
+            return;
+        }
+
+        // 快捷轮盘组合：按「激活状态」切换（与指示灯语义一致）；手动切换即清除强制
+        if (ComboActivation.isActive(entry.comboKey())) {
+            DSEmoteBridge.stopGroup(player, emotes);
+            ComboActivation.deactivate(entry.comboKey());
+        } else {
+            DSEmoteBridge.startGroup(player, emotes);
+            ComboActivation.activate(entry.comboKey());
+        }
+        ForceLoop.setForced(emotes, false);
+    }
+
+    private double mouseGuiX() {
+        Window window = minecraft.getWindow();
+        return minecraft.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
+    }
+
+    private double mouseGuiY() {
+        Window window = minecraft.getWindow();
+        return minecraft.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight();
+    }
+
+    // ------------------------------------------------------------ 数据
+
+    private WheelLayout currentLayout() {
+        boolean narrowRing = QuickEmotesConfig.LABEL_STYLE.get() == QuickEmotesConfig.LabelStyle.FLOATING;
+        return new WheelLayout(wheelRadius, 1 + entriesOnPage(page), narrowRing);
+    }
+
+    private double computeRadius() {
+        double base = Math.min(width / 2.0, (height - TOP_RESERVE - BOTTOM_RESERVE) / 2.0);
+        return Mth.clamp(base * QuickEmotesConfig.WHEEL_SIZE_MULTIPLIER.get(), 40, (double) QuickEmotesConfig.MAX_WHEEL_RADIUS.get());
+    }
+
+    /** 当前页的一个可选条目（不含固定的取消扇区）：FULL = 单表情；QUICK = 组合（已解析表情实例） */
+    private record WheelEntry(String label, List<DragonEmote> emotes, String comboKey) { }
+
+    /** 当前页条目；QUICK 模式的组合在此对照当前身体表情集解析，失效项忽略 */
+    private List<WheelEntry> currentEntries() {
+        Player player = minecraft.player;
+        if (player == null || !DSEmoteBridge.isDragon(player)) {
+            return List.of();
+        }
+
+        int pageSize = pageSize();
+        int from = page * pageSize;
+        List<WheelEntry> entries = new ArrayList<>();
+
+        if (mode == WheelMode.FULL) {
+            List<DragonEmote> emotes = DSEmoteBridge.emotesOf(player);
+            int to = Math.min(from + pageSize, emotes.size());
+
+            for (int i = from; i < to; i++) {
+                DragonEmote emote = emotes.get(i);
+                entries.add(new WheelEntry(emote.name().getString(), List.of(emote), null));
+            }
+            return entries;
+        }
+
+        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        if (speciesId == null) {
+            return entries;
+        }
+
+        List<EmoteCombo> combos = EmoteComboStore.getCombos(speciesId);
+        List<DragonEmote> bodyEmotes = DSEmoteBridge.emotesOf(player);
+        int to = Math.min(from + pageSize, combos.size());
+
+        for (int i = from; i < to; i++) {
+            EmoteCombo combo = combos.get(i);
+            List<DragonEmote> resolved = new ArrayList<>();
+
+            for (String key : combo.emoteKeys()) {
+                DragonEmote emote = DSEmoteBridge.findEmote(bodyEmotes, key);
+                if (emote != null && !resolved.contains(emote)) {
+                    resolved.add(emote);
+                }
+            }
+
+            entries.add(new WheelEntry(entryLabel(combo, resolved), List.copyOf(resolved), ComboActivation.keyOf(combo)));
+        }
+
+        return entries;
+    }
+
+    private static String entryLabel(final EmoteCombo combo, final List<DragonEmote> resolved) {
+        if (!combo.name().isBlank()) {
+            return combo.name();
+        }
+        if (resolved.size() == 1) {
+            return resolved.get(0).name().getString();
+        }
+        return Component.translatable("ds_quickemotes.combo.default_name").getString();
+    }
+
+    private List<WheelRenderer.Slot> buildSlots(final WheelLayout layout, final List<WheelEntry> entries) {
+        List<WheelRenderer.Slot> slots = new ArrayList<>(layout.sectorCount());
+        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, WheelRenderer.IndicatorState.OFF));
+
+        for (int sector = 1; sector < layout.sectorCount(); sector++) {
+            int index = sector - 1;
+
+            if (index >= entries.size()) {
+                slots.add(new WheelRenderer.Slot("", WheelRenderer.IndicatorState.OFF));
+                continue;
+            }
+
+            WheelEntry entry = entries.get(index);
+            slots.add(new WheelRenderer.Slot(entry.label(), indicatorState(entry)));
+        }
+
+        return slots;
+    }
+
+    /** 指示灯状态：强制循环=红；组合=「由轮盘启动过」才亮；单表情=全部在播才亮（四态见 IndicatorState） */
+    private WheelRenderer.IndicatorState indicatorState(final WheelEntry entry) {
+        Player player = minecraft.player;
+        if (player == null || entry.emotes().isEmpty()) {
+            return WheelRenderer.IndicatorState.OFF;
+        }
+
+        if (ForceLoop.isForced(entry.emotes())) {
+            return WheelRenderer.IndicatorState.FORCED;
+        }
+
+        int playing = 0;
+        for (DragonEmote emote : entry.emotes()) {
+            if (DSEmoteBridge.isPlaying(player, emote)) {
+                playing++;
+            }
+        }
+
+        if (entry.comboKey() != null) {
+            if (!ComboActivation.isActive(entry.comboKey())) {
+                return WheelRenderer.IndicatorState.OFF;
+            }
+            if (playing == 0) {
+                ComboActivation.deactivate(entry.comboKey()); // 成员全部退出 → 自动取消激活
+                return WheelRenderer.IndicatorState.OFF;
+            }
+        } else if (playing == 0) {
+            return WheelRenderer.IndicatorState.OFF;
+        }
+
+        return playing == entry.emotes().size() ? WheelRenderer.IndicatorState.FULL : WheelRenderer.IndicatorState.PARTIAL;
+    }
+
+    private int pageSize() {
+        return QuickEmotesConfig.PAGE_SIZE.get();
+    }
+
+    private int pageCount() {
+        return Math.max(1, (int) Math.ceil(totalEntryCount() / (double) pageSize()));
+    }
+
+    private int entriesOnPage(final int targetPage) {
+        return Mth.clamp(totalEntryCount() - targetPage * pageSize(), 0, pageSize());
+    }
+
+    private int totalEntryCount() {
+        Player player = minecraft.player;
+        if (player == null || !DSEmoteBridge.isDragon(player)) {
+            return 0;
+        }
+
+        if (mode == WheelMode.FULL) {
+            return DSEmoteBridge.emotesOf(player).size();
+        }
+
+        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        return speciesId != null ? EmoteComboStore.getCombos(speciesId).size() : 0;
+    }
+
+    private String memoryKey() {
+        Player player = minecraft.player;
+        ResourceLocation body = player != null ? DSEmoteBridge.bodyIdOf(player) : null;
+        return mode.name() + "|" + (body != null ? body : "none");
+    }
+}
