@@ -69,6 +69,31 @@ public class EmoteWheelScreen extends Screen {
     /** 触发键当前是否按住（关屏动画期间重新按住 → 播完后直接重开） */
     private boolean triggerHeld = true;
     private final List<FadingWidget> hudWidgets = new ArrayList<>();
+    private long lastFrameMs;
+
+    // 悬停高亮楔形（单个楔形沿最短弧滑向目标扇区；冷却期内再进入直接划过）
+    private int hoveredSector = -1;
+    private int lastHovered = -1;
+    private float hoverPosDeg;
+    private float hoverTargetDeg;
+    private float hoverAlpha;
+    private float redness;
+    private float redTarget;
+    /** 「从未有过目标」的哨兵时刻（≈ -11.5 天）：不能用 Long.MIN_VALUE——`now - 它` 会溢出成负数，冷却判断永远为真 */
+    private static final long NO_TARGET_SINCE = -1_000_000_000L;
+    private long noTargetSince = NO_TARGET_SINCE;
+
+    // 指示灯动画（按扇区索引；颜色在熄灭时冻结，淡出用最后颜色）
+    private final float[] indicatorAlphaArr = new float[WheelLayout.MAX_SECTORS];
+    private final float[] indicatorR = new float[WheelLayout.MAX_SECTORS];
+    private final float[] indicatorG = new float[WheelLayout.MAX_SECTORS];
+    private final float[] indicatorB = new float[WheelLayout.MAX_SECTORS];
+    /** 首帧快照：开屏时指示灯直接落在目标状态，避免与开屏淡入叠加成双重渐亮 */
+    private boolean indicatorsInitialized;
+
+    // 顶部名称 / 属性面板（与高亮冷却同步保持；穿过中心洞不闪断）
+    private float titleAlpha;
+    private float panelAlpha;
 
     // 预览区（每帧在 render 中更新）与拖拽状态
     private boolean previewVisible;
@@ -238,6 +263,117 @@ public class EmoteWheelScreen extends Screen {
         return new WheelLayout(wheelRadius * openScale, 1 + entriesOnPage(page), narrowRing);
     }
 
+    private boolean isOpenish() {
+        return phase != Phase.CLOSING;
+    }
+
+    /** 展示用扇区：悬停中 = 实时鼠标；冷却期内沿用最后指向项；关屏动画期间放弃 */
+    private int displaySector(final long now) {
+        if (!isOpenish()) {
+            return -1;
+        }
+        if (hoveredSector >= 0) {
+            return hoveredSector;
+        }
+        return now - noTargetSince < WheelAnim.HOVER_HOLD_MS ? lastHovered : -1;
+    }
+
+    /**
+     * 逐帧动画推进：高亮楔形（滑动 / 冷却保持 / 蓝红变色）、指示灯（亮灭与变色）、标题与面板保持。
+     * 位置与颜色都用帧率无关的指数平滑——任何帧率下手感一致，快速连动不排队。
+     */
+    private void updateAnimations(final long now, final float dt, final WheelLayout layout,
+                                  final List<WheelEntry> entries, final double dx, final double dy) {
+        // ---- 悬停楔形 ----
+        int prevHover = hoveredSector;
+        hoveredSector = isOpenish() ? layout.sectorAt(dx, dy) : -1;
+
+        if (hoveredSector >= 0) {
+            noTargetSince = NO_TARGET_SINCE;
+            hoverTargetDeg = (float) (hoveredSector * layout.sectorDegrees());
+            redTarget = hoveredSector == WheelLayout.CANCEL_SECTOR ? 1f : 0f;
+            if (hoverAlpha < 0.05f) {
+                hoverPosDeg = hoverTargetDeg;  // 已熄灭时进入 → 直接出现在目标处，不打残影长扫
+            }
+            lastHovered = hoveredSector;
+        } else if (prevHover >= 0) {
+            noTargetSince = now;               // 刚失去目标 → 开始冷却
+        }
+
+        // 沿最短弧滑动（边界抖动时目标原地翻转、位置几乎不动）
+        float diff = Mth.wrapDegrees(hoverTargetDeg - hoverPosDeg);
+        hoverPosDeg += diff * (1f - (float) Math.exp(-dt / WheelAnim.HOVER_SLIDE_TAU));
+        if (Math.abs(diff) < 0.05f) {
+            hoverPosDeg = hoverTargetDeg;
+        }
+
+        // 不透明度：悬停中 = 1；移出后的冷却期内保持；冷却耗尽才淡出
+        float hoverTargetA = 0f;
+        if (isOpenish()) {
+            if (hoveredSector >= 0) {
+                hoverTargetA = 1f;
+            } else if (now - noTargetSince < WheelAnim.HOVER_HOLD_MS) {
+                hoverTargetA = 1f;
+            }
+        }
+        hoverAlpha = WheelAnim.smooth(hoverAlpha, hoverTargetA, WheelAnim.HOVER_FADE_TAU, dt);
+
+        // 颜色只看目标（途中掠过取消扇区不会闪红）
+        redness = WheelAnim.smooth(redness, redTarget, WheelAnim.HOVER_COLOR_TAU, dt);
+
+        // ---- 指示灯（亮度与颜色都平滑；黄↔橙↔红自动交叉淡化）----
+        for (int sector = 1; sector < layout.sectorCount(); sector++) {
+            int index = sector - 1;
+            WheelRenderer.IndicatorState state = index < entries.size()
+                    ? indicatorState(entries.get(index)) : WheelRenderer.IndicatorState.OFF;
+
+            if (!indicatorsInitialized) {
+                indicatorAlphaArr[sector] = state == WheelRenderer.IndicatorState.OFF ? 0f : 1f;
+                setIndicatorColor(sector, state);
+                continue;
+            }
+
+            float visibilityBefore = indicatorAlphaArr[sector];
+            indicatorAlphaArr[sector] = WheelAnim.smooth(indicatorAlphaArr[sector],
+                    state == WheelRenderer.IndicatorState.OFF ? 0f : 1f, WheelAnim.INDICATOR_TAU, dt);
+
+            if (state != WheelRenderer.IndicatorState.OFF) {
+                if (visibilityBefore < 0.05f) {
+                    // 从熄灭中亮起：颜色直接吸附到目标色，渐亮完全交给 alpha——
+                    // 否则会从残留的黑色平滑过去，出现极轻微的暗闪
+                    setIndicatorColor(sector, state);
+                } else {
+                    int color = indicatorRgb(state);
+                    indicatorR[sector] = WheelAnim.smooth(indicatorR[sector], (color >> 16) & 0xFF, WheelAnim.INDICATOR_TAU, dt);
+                    indicatorG[sector] = WheelAnim.smooth(indicatorG[sector], (color >> 8) & 0xFF, WheelAnim.INDICATOR_TAU, dt);
+                    indicatorB[sector] = WheelAnim.smooth(indicatorB[sector], color & 0xFF, WheelAnim.INDICATOR_TAU, dt);
+                }
+            }
+        }
+        indicatorsInitialized = true;
+
+        // ---- 顶部名称 / 属性面板：与高亮同步（冷却期内保持）----
+        int display = displaySector(now);
+        titleAlpha = WheelAnim.smooth(titleAlpha, display >= 0 ? 1f : 0f, WheelAnim.TITLE_TAU, dt);
+        panelAlpha = WheelAnim.smooth(panelAlpha, display > 0 ? 1f : 0f, WheelAnim.TITLE_TAU, dt);
+    }
+
+    private static int indicatorRgb(final WheelRenderer.IndicatorState state) {
+        return switch (state) {
+            case FULL -> WheelRenderer.COLOR_INDICATOR;
+            case PARTIAL -> WheelRenderer.COLOR_INDICATOR_PARTIAL;
+            case FORCED -> WheelRenderer.COLOR_INDICATOR_FORCED;
+            case OFF -> 0;
+        };
+    }
+
+    private void setIndicatorColor(final int sector, final WheelRenderer.IndicatorState state) {
+        int color = indicatorRgb(state);
+        indicatorR[sector] = (color >> 16) & 0xFF;
+        indicatorG[sector] = (color >> 8) & 0xFF;
+        indicatorB[sector] = color & 0xFF;
+    }
+
     @Override
     public void renderBackground(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 世界保持可见：不绘制原版暗化背景
@@ -249,6 +385,8 @@ public class EmoteWheelScreen extends Screen {
     public void render(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 开屏 / 关屏动画推进；关屏动画播完的帧直接关屏（removed 负责收尾）
         long now = Util.getMillis();
+        float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);
+        lastFrameMs = now;
         updatePhase(now);
         if (finishingClose) {
             finishingClose = false;
@@ -266,9 +404,13 @@ public class EmoteWheelScreen extends Screen {
         int centerY = height / 2;
         WheelLayout layout = currentLayout();
         List<WheelEntry> entries = currentEntries();
+
+        // 悬停判定（名义几何）+ 逐帧动画推进（楔形 / 指示灯 / 标题面板）
+        updateAnimations(now, dt, layout, entries, mouseX - centerX, mouseY - centerY);
+
         List<WheelRenderer.Slot> slots = buildSlots(layout, entries);
-        int hovered = layout.sectorAt(mouseX - centerX, mouseY - centerY);
-        WheelEntry hoveredEntry = hovered > 0 && hovered - 1 < entries.size() ? entries.get(hovered - 1) : null;
+        int display = displaySector(now);
+        WheelEntry displayEntry = display > 0 && display - 1 < entries.size() ? entries.get(display - 1) : null;
 
         // 左右元素几何：径向模式紧贴轮盘；悬浮模式贴屏幕边缘，给悬浮文字让出中央走廊（避免大量重叠）
         QuickEmotesConfig.LabelStyle labelStyle = QuickEmotesConfig.LABEL_STYLE.get();
@@ -316,12 +458,16 @@ public class EmoteWheelScreen extends Screen {
         // 预览龙最先渲染（自身负 z 后移）→ 完全位于所有 UI 元素背后，穿模也不会挡住 UI
         if (showPreview) {
             // 预览目标：悬停「取消所有表情」扇区 = 主动复位为站桩；
-            // 预览锁定：勾选时鼠标移出扇区后保持最后的目标（null = 不更新）
+            // 冷却期内沿用最后指向项（与高亮/标题/面板同步保持）；
+            // 预览锁定：勾选时鼠标移出扇区后保持最后的目标（null = 不更新）；
+            // 关屏动画期间不更新目标，保持当前姿态随缩放退出
             List<DragonEmote> previewTarget;
-            if (hovered == WheelLayout.CANCEL_SECTOR) {
+            if (!isOpenish()) {
+                previewTarget = null;
+            } else if (display == WheelLayout.CANCEL_SECTOR) {
                 previewTarget = List.of();
-            } else if (hoveredEntry != null) {
-                previewTarget = hoveredEntry.emotes();
+            } else if (displayEntry != null) {
+                previewTarget = displayEntry.emotes();
             } else {
                 previewTarget = QuickEmotesConfig.PREVIEW_LOCK.get() ? null : List.of();
             }
@@ -337,16 +483,17 @@ public class EmoteWheelScreen extends Screen {
             DragonPreview.render(graphics, player, partialTick, previewCenterX, sideTop + sideHeight - 18, previewScale);
         }
 
-        // 轮盘本体（内部自带 flush；半径随开屏动画缩放，alpha 随开屏/关屏淡入淡出）
-        WheelRenderer.render(graphics, visualLayout(), centerX, centerY, hovered, slots, labelStyle,
-                labelLeftBound, labelRightBound, openAlpha);
+        // 轮盘本体（内部自带 flush；半径随开屏动画缩放，楔形高亮由动画状态驱动）
+        WheelRenderer.render(graphics, visualLayout(), centerX, centerY, slots, labelStyle,
+                labelLeftBound, labelRightBound, openAlpha, hoverPosDeg, hoverAlpha, redness);
 
-        // 顶部悬停名称（放大）
-        drawHeaderLabel(graphics, hovered >= 0 ? slots.get(hovered).label() : "", centerX, centerY - outer - 25);
+        // 顶部悬停名称（放大；冷却期内保持，与高亮同步淡入淡出）
+        String headerLabel = display >= 0 && display < slots.size() ? slots.get(display).label() : "";
+        drawHeaderLabel(graphics, headerLabel, centerX, centerY - outer - 25);
 
         // 左侧：紧凑属性面板（宽高随内容、相对圆心上下居中、程序化背景）
         if (infoPanelSpace) {
-            renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, hoveredEntry);
+            renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, displayEntry);
         }
 
         // 底部第一行：页码（基于名义半径，与控件行/按钮对齐；全透明帧跳过，见 mulAlpha 注释）
@@ -359,8 +506,9 @@ public class EmoteWheelScreen extends Screen {
     }
 
     private void drawHeaderLabel(final GuiGraphics graphics, final String text, final int centerX, final int topY) {
-        // openAlpha 为 0 时不能画：mulAlpha 会产出 alpha 位为 0 的颜色，被 MC 字体当成不透明（全亮闪现）
-        if (text.isEmpty() || openAlpha <= 0.004f) {
+        // 完全透明时不能画：mulAlpha 会产出 alpha 位为 0 的颜色，被 MC 字体当成不透明（全亮闪现）
+        float visibility = openAlpha * titleAlpha;
+        if (text.isEmpty() || visibility <= 0.004f) {
             return;
         }
 
@@ -370,13 +518,14 @@ public class EmoteWheelScreen extends Screen {
         pose.pushPose();
         pose.translate(centerX - scaledWidth / 2.0, topY, 0);
         pose.scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, WheelAnim.mulAlpha(0xFFFFFF, openAlpha), true);
+        graphics.drawString(font, text, 0, 0, WheelAnim.mulAlpha(0xFFFFFF, visibility), true);
         pose.popPose();
     }
 
     /** 紧凑属性面板：宽度随内容、高度随行数，相对轮盘圆心上下居中，程序化暗色背景 + 细描边 */
     private void renderInfoPanel(final GuiGraphics graphics, final int right, final int maxWidth, final WheelEntry entry) {
-        if (entry == null || openAlpha <= 0.004f) {
+        float visibility = openAlpha * panelAlpha;
+        if (entry == null || visibility <= 0.004f) {
             return;
         }
 
@@ -399,11 +548,11 @@ public class EmoteWheelScreen extends Screen {
         int top = Mth.clamp(height / 2 - panelHeight / 2, 4, Math.max(4, height - 4 - panelHeight));
 
         WheelStyle.panel(graphics, left, top, right, top + panelHeight,
-                WheelAnim.mulAlpha(WheelStyle.FILL, openAlpha), WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
+                WheelAnim.mulAlpha(WheelStyle.FILL, visibility), WheelAnim.mulAlpha(WheelStyle.BORDER, visibility));
 
         int lineY = top + 5;
         for (AttrLine line : lines) {
-            graphics.drawString(font, line.text(), left + 6, lineY, WheelAnim.mulAlpha(line.color(), openAlpha), true);
+            graphics.drawString(font, line.text(), left + 6, lineY, WheelAnim.mulAlpha(line.color(), visibility), true);
             lineY += 10;
         }
     }
@@ -774,20 +923,25 @@ public class EmoteWheelScreen extends Screen {
         return Component.translatable("ds_quickemotes.combo.default_name").getString();
     }
 
+    /** 由动画状态构建渲染槽位（指示灯颜色/强度已由 updateAnimations 逐帧平滑） */
     private List<WheelRenderer.Slot> buildSlots(final WheelLayout layout, final List<WheelEntry> entries) {
         List<WheelRenderer.Slot> slots = new ArrayList<>(layout.sectorCount());
-        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, WheelRenderer.IndicatorState.OFF));
+        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, 0, 0f));
 
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
             int index = sector - 1;
 
             if (index >= entries.size()) {
-                slots.add(new WheelRenderer.Slot("", WheelRenderer.IndicatorState.OFF));
+                slots.add(new WheelRenderer.Slot("", 0, 0f));
                 continue;
             }
 
-            WheelEntry entry = entries.get(index);
-            slots.add(new WheelRenderer.Slot(entry.label(), indicatorState(entry)));
+            float intensity = indicatorAlphaArr[sector];
+            int color = (Mth.clamp((int) (intensity * 255f), 0, 255) << 24)
+                    | ((int) indicatorR[sector] << 16)
+                    | ((int) indicatorG[sector] << 8)
+                    | (int) indicatorB[sector];
+            slots.add(new WheelRenderer.Slot(entries.get(index).label(), color, intensity));
         }
 
         return slots;

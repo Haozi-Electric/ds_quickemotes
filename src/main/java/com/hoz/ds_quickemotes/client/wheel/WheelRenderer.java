@@ -57,17 +57,23 @@ public final class WheelRenderer {
     /** 文字与内外边缘的径向留白 */
     private static final double TEXT_PADDING = 6;
 
-    /** 指示灯状态：熄灭 / 条目全部在播（黄） / 部分在播（橙） */
+    /** 指示灯状态：熄灭 / 条目全部在播（黄） / 部分在播（橙） / 强制循环（红） */
     public enum IndicatorState { OFF, FULL, PARTIAL, FORCED }
 
-    /** 页面上一个扇区的内容：标签 + 指示灯状态 */
-    public record Slot(String label, IndicatorState indicator) { }
+    /**
+     * 页面上一个扇区的内容：标签 + 指示灯动画值（由屏幕逐帧平滑后传入）。
+     *
+     * @param indicatorColor     指示灯 ARGB（alpha 通道 = 强度 × 255，熄灭时为 0）
+     * @param indicatorIntensity 指示灯强度 0~1（驱动底色变暗的过渡）
+     */
+    public record Slot(String label, int indicatorColor, float indicatorIntensity) { }
 
     private WheelRenderer() { }
 
     public static void render(final GuiGraphics graphics, final WheelLayout layout, final int centerX, final int centerY,
-                              final int hoveredSector, final List<Slot> slots, final QuickEmotesConfig.LabelStyle labelStyle,
-                              final int labelLeftBound, final int labelRightBound, final float alpha) {
+                              final List<Slot> slots, final QuickEmotesConfig.LabelStyle labelStyle,
+                              final int labelLeftBound, final int labelRightBound, final float alpha,
+                              final float hoverPosDeg, final float hoverAlpha, final float hoverRedness) {
         if (alpha <= 0.004f) {
             return;
         }
@@ -77,26 +83,22 @@ public final class WheelRenderer {
         VertexConsumer vertices = graphics.bufferSource().getBuffer(RenderType.gui());
         Matrix4f matrix = graphics.pose().last().pose();
 
-        // 扇区背景（逐扇区绘制：指示灯亮起的扇区底色更暗）
+        // 扇区背景（逐扇区绘制：指示灯强度越高底色越暗，平滑过渡）
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
-            boolean lit = slots.size() > sector && slots.get(sector).indicator() != IndicatorState.OFF;
+            float intensity = slots.size() > sector ? slots.get(sector).indicatorIntensity() : 0f;
             double startDeg = layout.startAngleDeg(sector);
             double endDeg = layout.endAngleDeg(sector);
 
             if (labelStyle == QuickEmotesConfig.LabelStyle.FLOATING) {
-                if (lit) {
-                    // 亮灯扇区：取消渐变，统一更暗更实，与普通扇区拉开区分度
-                    emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                            startDeg, endDeg, WheelAnim.mulAlpha(COLOR_SECTOR_ACTIVE_FLOATING, alpha));
-                } else {
-                    // 角向浅→深渐变，让分区在悬浮排布下也能一眼看清
-                    emitGradientAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                            startDeg, endDeg, WheelAnim.mulAlpha(COLOR_SECTOR_GRADIENT_LIGHT, alpha),
-                            WheelAnim.mulAlpha(COLOR_SECTOR_GRADIENT_DARK, alpha));
-                }
+                // 角向浅→深渐变；亮灯时两停靠点都向「更暗更实」的实色收敛（强度 1 = 完全实色）
+                int light = FastColor.ARGB32.lerp(intensity, COLOR_SECTOR_GRADIENT_LIGHT, COLOR_SECTOR_ACTIVE_FLOATING);
+                int dark = FastColor.ARGB32.lerp(intensity, COLOR_SECTOR_GRADIENT_DARK, COLOR_SECTOR_ACTIVE_FLOATING);
+                emitGradientAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
+                        startDeg, endDeg, WheelAnim.mulAlpha(light, alpha), WheelAnim.mulAlpha(dark, alpha));
             } else {
+                int background = FastColor.ARGB32.lerp(intensity, COLOR_BACKGROUND, COLOR_BACKGROUND_ACTIVE);
                 emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, WheelAnim.mulAlpha(lit ? COLOR_BACKGROUND_ACTIVE : COLOR_BACKGROUND, alpha));
+                        startDeg, endDeg, WheelAnim.mulAlpha(background, alpha));
             }
         }
 
@@ -109,29 +111,22 @@ public final class WheelRenderer {
                 layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
                 WheelAnim.mulAlpha(COLOR_CANCEL_TINT, alpha));
 
-        if (hoveredSector >= 0) {
-            int color = hoveredSector == WheelLayout.CANCEL_SECTOR ? COLOR_CANCEL : COLOR_HIGHLIGHT;
+        // 悬停高亮：单个楔形平滑滑向目标扇区（角度由屏幕动画驱动），颜色蓝↔红平滑过渡
+        if (hoverAlpha > 0.004f) {
+            int color = FastColor.ARGB32.lerp(hoverRedness, COLOR_HIGHLIGHT, COLOR_CANCEL);
+            double half = layout.sectorDegrees() / 2.0;
             emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                    layout.startAngleDeg(hoveredSector), layout.endAngleDeg(hoveredSector),
-                    WheelAnim.mulAlpha(color, alpha));
+                    hoverPosDeg - half, hoverPosDeg + half, WheelAnim.mulAlpha(color, alpha * hoverAlpha));
         }
 
-        // 外环指示灯：取消扇区没有指示灯；部分在播用橙色提示「组合已不完整」
+        // 外环指示灯：取消扇区没有指示灯（颜色与强度由屏幕平滑后传入）
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
-            if (slots.size() <= sector) {
+            if (slots.size() <= sector || slots.get(sector).indicatorIntensity() <= 0.004f) {
                 continue;
             }
-            int indicatorColor = switch (slots.get(sector).indicator()) {
-                case FULL -> COLOR_INDICATOR;
-                case PARTIAL -> COLOR_INDICATOR_PARTIAL;
-                case FORCED -> COLOR_INDICATOR_FORCED;
-                case OFF -> 0;
-            };
-            if (indicatorColor != 0) {
-                emitAnnulus(vertices, matrix, centerX, centerY, layout.bandInnerRadius(), layout.outerRadius(),
-                        layout.startAngleDeg(sector), layout.endAngleDeg(sector),
-                        WheelAnim.mulAlpha(indicatorColor, alpha));
-            }
+            emitAnnulus(vertices, matrix, centerX, centerY, layout.bandInnerRadius(), layout.outerRadius(),
+                    layout.startAngleDeg(sector), layout.endAngleDeg(sector),
+                    WheelAnim.mulAlpha(slots.get(sector).indicatorColor(), alpha));
         }
 
         // 先冲刷几何再画文字，避免批次顺序不确定

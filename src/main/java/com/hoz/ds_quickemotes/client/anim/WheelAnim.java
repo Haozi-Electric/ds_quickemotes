@@ -18,6 +18,22 @@ public final class WheelAnim {
     /** 帧间隔上限：切后台回来插值不跳变 */
     public static final float MAX_FRAME_MS = 100f;
 
+    // ---- 指数平滑 τ（ms）----
+    /** 悬停高亮：楔形滑向目标扇区 */
+    public static final float HOVER_SLIDE_TAU = 50f;
+    /** 移出轮盘后的冷却期：期间高亮保持，冷却内再进入直接滑过去 */
+    public static final float HOVER_HOLD_MS = 250f;
+    /** 高亮淡入 / 冷却耗尽后的淡出 */
+    public static final float HOVER_FADE_TAU = 60f;
+    /** 高亮蓝↔红平滑变色 */
+    public static final float HOVER_COLOR_TAU = 70f;
+    /** 指示灯亮灭与黄/橙/红变色 */
+    public static final float INDICATOR_TAU = 60f;
+    /** 顶部名称 / 属性面板 淡入淡出（与高亮冷却同步保持） */
+    public static final float TITLE_TAU = 45f;
+    /** 按钮 / 开关 hover */
+    public static final float BUTTON_TAU = 40f;
+
     public static float easeOutCubic(final float t) {
         float u = 1f - t;
         return 1f - u * u * u;

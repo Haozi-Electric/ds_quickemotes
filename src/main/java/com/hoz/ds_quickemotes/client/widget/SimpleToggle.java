@@ -9,16 +9,21 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.FastColor;
 
 import java.util.function.Consumer;
 
 /**
  * 开关按钮（勾选项的替代样式）：与径向模式扇区一致——
- * 暗色纯色底；激活后背景更深，且左侧边一条细黄线（指示灯）亮起；取消即恢复原样。
+ * 暗色纯色底；激活后背景更深，且左侧边一条细黄线（指示灯）渐亮；取消即渐灭。
  */
 public class SimpleToggle extends FadingWidget {
     private boolean checked;
     private final Consumer<Boolean> onToggle;
+    /** 悬停强度 0~1（指数平滑） */
+    private float hoverA;
+    /** 激活强度 0~1（背景变暗与黄灯渐亮渐灭） */
+    private float onA;
 
     public SimpleToggle(final int x, final int y, final Component label, final boolean initial, final Consumer<Boolean> onToggle) {
         super(x, y, Minecraft.getInstance().font.width(label) + 18, 18, label);
@@ -47,20 +52,23 @@ public class SimpleToggle extends FadingWidget {
 
     @Override
     protected void renderFading(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
-        boolean hovered = isHovered();
+        float dt = frameDelta();
+        hoverA = WheelAnim.smooth(hoverA, isHovered() ? 1f : 0f, WheelAnim.BUTTON_TAU, dt);
+        onA = WheelAnim.smooth(onA, checked ? 1f : 0f, WheelAnim.BUTTON_TAU, dt);
 
-        // 与径向模式扇区同款纯色底：激活后变暗
-        graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-                WheelAnim.mulAlpha(checked ? WheelRenderer.COLOR_BACKGROUND_ACTIVE : WheelRenderer.COLOR_BACKGROUND, alpha()));
+        // 与径向模式扇区同款纯色底：激活后平滑变暗
+        int background = FastColor.ARGB32.lerp(onA, WheelRenderer.COLOR_BACKGROUND, WheelRenderer.COLOR_BACKGROUND_ACTIVE);
+        graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), WheelAnim.mulAlpha(background, alpha()));
 
-        // 左侧细指示灯（亮黄），仅激活时亮起
-        if (checked) {
+        // 左侧细指示灯（亮黄），激活时渐亮
+        if (onA > 0.004f) {
             graphics.fill(getX(), getY(), getX() + 2, getY() + getHeight(),
-                    WheelAnim.mulAlpha(WheelRenderer.COLOR_INDICATOR, alpha()));
+                    WheelAnim.mulAlpha(WheelRenderer.COLOR_INDICATOR, alpha() * onA));
         }
 
         Font font = Minecraft.getInstance().font;
-        int color = hovered || checked ? WheelStyle.TEXT : WheelStyle.TEXT_DIM;
+        // 文字色插值用确定性不透明变体（WheelStyle.TEXT 的 alpha 位为 0，直接 lerp 会意外漂移）
+        int color = FastColor.ARGB32.lerp(Math.max(hoverA, onA), 0xFFD0D0D0, 0xFFFFFFFF);
         graphics.drawString(font, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2,
                 WheelAnim.mulAlpha(color, alpha()), true);
     }
