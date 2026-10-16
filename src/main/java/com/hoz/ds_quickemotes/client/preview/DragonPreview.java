@@ -1,5 +1,6 @@
 package com.hoz.ds_quickemotes.client.preview;
 
+import by.dragonsurvivalteam.dragonsurvival.client.DragonSurvivalClient;
 import by.dragonsurvivalteam.dragonsurvival.client.render.ClientDragonRenderer;
 import by.dragonsurvivalteam.dragonsurvival.client.util.FakeClientPlayer;
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateHandler;
@@ -14,10 +15,13 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
+import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animation.AnimationController;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,10 +44,23 @@ public final class DragonPreview {
     private static final float DEFAULT_YAW = 4.4701557f;
     private static final float DEFAULT_PITCH = -2.737381f;
 
+    /**
+     * 站桩姿势 = 引入的 idle 表情（与 DS 龙编辑器「Idle 展示」同款原理：按名字强制播放模型的标准 idle）。
+     * 附属模型只在编辑器的这条路径上保证是标准站桩；标准控制器栈会因姿态拟合等判定在部分模型上
+     * 选到别的动画（如 canPoseFit(STANDING) 失败走 SNEAK），不能作为预览的站桩来源。
+     */
+    private static final DragonEmote IDLE_EMOTE = new DragonEmote("idle", null, DragonEmote.DEFAULT_SPEED,
+            DragonEmote.NO_DURATION, true, false, false, false, false, false, Optional.empty());
+
+    /** DS DragonEntity.MAX_EMOTES = 4（私有常量）；表情控制器名为 "emote_" + slot */
+    private static final int EMOTE_SLOTS = 4;
+
     private static FakeClientPlayer fakePlayer;
     private static DragonEntity dragon;
     private static Player boundPlayer;
     private static List<DragonEmote> currentTarget = List.of();
+    /** 上次渲染解析到的动画资源（换龙种/换 body 会变）；静态跨开屏保留，用于检测模型切换 */
+    private static ResourceLocation lastAnimationResource;
 
     /** 视角（拖拽角度，1 单位 = 10°）与平移（屏幕像素） */
     private static float yaw = DEFAULT_YAW;
@@ -72,7 +89,7 @@ public final class DragonPreview {
         panY = Mth.clamp(panY + deltaY, -maxY, maxY);
     }
 
-    /** 悬停目标变化时调用（emotes 为空 = 基础姿态）；内部按内容去重 + 一次性动画自动重播 */
+    /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按内容去重 + 一次性动画自动重播 */
     public static void setTarget(final Player player, final List<DragonEmote> realEmotes) {
         ensure(player);
 
@@ -80,20 +97,34 @@ public final class DragonPreview {
             return;
         }
 
-        List<DragonEmote> silent = new ArrayList<>(realEmotes.size());
+        // 站桩 = 标准 idle 表情；悬停目标自身含非 blend 时由它摆姿势（DS 互斥规则下两者不能共存），
+        // 目标全为 blend 时叠加在站桩上（与轮盘真实应用语义一致）
+        boolean hasNonBlend = false;
         for (DragonEmote emote : realEmotes) {
-            silent.add(silentCopy(emote));
+            if (!emote.blend()) {
+                hasNonBlend = true;
+                break;
+            }
         }
 
-        if (!silent.equals(currentTarget)) {
+        List<DragonEmote> desired = new ArrayList<>(realEmotes.size() + 1);
+        if (!hasNonBlend) {
+            desired.add(IDLE_EMOTE);
+        }
+        for (DragonEmote emote : realEmotes) {
+            desired.add(silentCopy(emote));
+        }
+
+        if (!desired.equals(currentTarget)) {
             for (DragonEmote playing : currentTarget) {
                 dragon.stopEmote(playing);
             }
 
-            currentTarget = silent;
+            currentTarget = desired;
             for (DragonEmote emote : currentTarget) {
                 dragon.beginPlayingEmote(emote);
             }
+            armEmoteControllers();
         }
     }
 
@@ -132,6 +163,15 @@ public final class DragonPreview {
         pose.scale(scale, scale, -scale);
         pose.mulPose(rotation);
 
+        // 换龙种 / 换 body 会更换动画资源：GeckoLib 的 setAnimation 对同名动画有去重（相等即跳过），
+        // 控制器里旧模型的播放记录会让"重新应用 idle"被静默吞掉、继续用旧动画对象套新骨架（错误拼接）。
+        // 检测资源变化并在渲染前强制重应用 + 解锁去重（本帧 predicate 即生效）
+        ResourceLocation animationResource = DragonSurvivalClient.DRAGON_MODEL.getAnimationResource(dragon);
+        if (lastAnimationResource != null && !lastAnimationResource.equals(animationResource) && !currentTarget.isEmpty()) {
+            reapplyTarget();
+        }
+        lastAnimationResource = animationResource;
+
         Lighting.setupForEntityInInventory();
         EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         dispatcher.setRenderShadow(false);
@@ -140,6 +180,9 @@ public final class DragonPreview {
         dispatcher.setRenderShadow(true);
         pose.popPose();
         Lighting.setupFor3DItems();
+
+        // 外部守卫（DS 编辑器假龙同款兜底）：槽位有目标表情但控制器没在播 → 解锁同名去重，下一帧重新生效
+        guardStuckEmoteControllers();
 
         // 图层保证：清空深度缓冲 → 之后绘制的所有 UI（含文字与半透明几何）必然叠在龙模型上层，
         // 大体型/大缩放模型的任何部位都不会穿到 UI 前面（颜色混合不受影响）。
@@ -201,6 +244,7 @@ public final class DragonPreview {
 
         boundPlayer = player;
         currentTarget = List.of();
+        lastAnimationResource = null;
         panX = 0;
         panY = 0;
     }
@@ -210,5 +254,52 @@ public final class DragonPreview {
         return new DragonEmote(emote.animationKey(), emote.translationOverride(), emote.speed(), emote.duration(),
                 emote.loops(), emote.blend(), emote.locksHead(), emote.locksTail(), emote.thirdPerson(),
                 emote.canMove(), Optional.empty());
+    }
+
+    /** 模型重建后重新应用当前目标（停止 + 重新开始，再解除控制器去重） */
+    private static void reapplyTarget() {
+        for (DragonEmote emote : currentTarget) {
+            dragon.stopEmote(emote);
+        }
+        for (DragonEmote emote : currentTarget) {
+            dragon.beginPlayingEmote(emote);
+        }
+        armEmoteControllers();
+    }
+
+    /**
+     * 解除表情控制器的「同名动画去重」：GeckoLib 的 setAnimation 对与控制器已存记录相等的原始动画
+     * 会直接跳过（no change = no update），模型重建后残留的记录会让重新应用静默失效。
+     * forceAnimationReset 只置位 needsAnimationReload，使下一次 set 强制生效——与 DS 自家假龙工具同款兜底。
+     */
+    private static void armEmoteControllers() {
+        AnimatableManager<DragonEntity> manager = dragon.getAnimatableInstanceCache().getManagerForId(dragon.getId());
+        if (manager == null) {
+            return;
+        }
+        for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
+            AnimationController<DragonEntity> controller = manager.getAnimationControllers().get("emote_" + slot);
+            if (controller != null) {
+                controller.forceAnimationReset();
+            }
+        }
+    }
+
+    /** 槽位里有目标表情、但控制器没在播（被同名去重卡住）→ 解锁，让下一帧的 predicate 重新生效 */
+    private static void guardStuckEmoteControllers() {
+        DragonEmote[] slots = dragon.getCurrentlyPlayingEmotes();
+        AnimatableManager<DragonEntity> manager = dragon.getAnimatableInstanceCache().getManagerForId(dragon.getId());
+        if (manager == null) {
+            return;
+        }
+        for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
+            if (slots[slot] == null) {
+                continue;
+            }
+            AnimationController<DragonEntity> controller = manager.getAnimationControllers().get("emote_" + slot);
+            if (controller != null && controller.getCurrentAnimation() == null) {
+                controller.forceAnimationReset();
+            }
+        }
     }
 }
