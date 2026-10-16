@@ -65,8 +65,9 @@ public final class WheelRenderer {
      *
      * @param indicatorColor     指示灯 ARGB（alpha 通道 = 强度 × 255，熄灭时为 0）
      * @param indicatorIntensity 指示灯强度 0~1（驱动底色变暗的过渡）
+     * @param labelGrow          横版悬浮标签放大强度 0~1（选中放大动画）
      */
-    public record Slot(String label, int indicatorColor, float indicatorIntensity) { }
+    public record Slot(String label, int indicatorColor, float indicatorIntensity, float labelGrow) { }
 
     private WheelRenderer() { }
 
@@ -141,7 +142,8 @@ public final class WheelRenderer {
             boolean floating = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
 
             if (floating) {
-                drawFloatingLabel(graphics, layout, centerX, centerY, sector, label, labelLeftBound, labelRightBound, textColor);
+                drawFloatingLabel(graphics, layout, centerX, centerY, sector, label, labelLeftBound, labelRightBound,
+                        textColor, slots.get(sector).labelGrow());
             } else {
                 drawSectorText(graphics, layout, centerX, centerY, sector, label, textColor);
             }
@@ -227,7 +229,8 @@ public final class WheelRenderer {
      */
     private static void drawFloatingLabel(final GuiGraphics graphics, final WheelLayout layout,
                                           final int centerX, final int centerY, final int sector, final String label,
-                                          final int leftBound, final int rightBound, final int textColor) {
+                                          final int leftBound, final int rightBound, final int textColor,
+                                          final float labelGrow) {
         Font font = Minecraft.getInstance().font;
         double angle = Math.toRadians(layout.centerAngleDeg(sector));
         double anchorDistance = layout.outerRadius() + 4;
@@ -244,14 +247,26 @@ public final class WheelRenderer {
         int textWidth = font.width(text);
         int textHeight = font.lineHeight;
 
+        // 选中标签放大：摆放与夹取都按缩放后尺寸算，放大后不越走廊/安全带
+        float scale = 1f + WheelAnim.LABEL_GROW * labelGrow;
+        double scaledWidth = textWidth * scale;
+        double scaledHeight = textHeight * scale;
+
         // 先求出标签矩形，再统一夹取，避免逐轴分支
-        double left = anchorX >= centerX ? anchorX : anchorX - textWidth;
-        double top = anchorY - textHeight / 2.0;
+        double left = anchorX >= centerX ? anchorX : anchorX - scaledWidth;
+        double top = anchorY - scaledHeight / 2.0;
 
-        left = Mth.clamp(left, (double) leftBound, rightBound - (double) textWidth);
-        top = Mth.clamp(top, centerY - layout.outerRadius() + 1.0, centerY + layout.outerRadius() + 8.0 - textHeight);
+        left = Mth.clamp(left, (double) leftBound, rightBound - scaledWidth);
+        top = Mth.clamp(top, centerY - layout.outerRadius() + 1.0, centerY + layout.outerRadius() + 8.0 - scaledHeight);
 
-        graphics.drawString(font, text, (int) left, (int) top, textColor, true);
+        // 以「靠轮盘的锚边 + 行垂直中心」为原点缩放 → 向外扩张，不向轮盘扑
+        boolean rightHalf = anchorX >= centerX;
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        pose.translate(rightHalf ? left : left + scaledWidth, top + scaledHeight / 2.0, 0);
+        pose.scale(scale, scale, 1);
+        graphics.drawString(font, text, (int) (rightHalf ? 0 : -textWidth), (int) (-textHeight / 2.0), textColor, true);
+        pose.popPose();
     }
 
     /**

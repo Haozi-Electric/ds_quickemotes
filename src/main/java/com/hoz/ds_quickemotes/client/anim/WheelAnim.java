@@ -33,6 +33,14 @@ public final class WheelAnim {
     public static final float TITLE_TAU = 45f;
     /** 按钮 / 开关 hover */
     public static final float BUTTON_TAU = 40f;
+    /** 横版悬浮：选中标签放大 / 缩回过渡 */
+    public static final float LABEL_GROW_TAU = 60f;
+
+    // ---- 一次性过渡（ms）----
+    /** 翻页：新旧内容交叉淡化 */
+    public static final float PAGE_MS = 120f;
+    /** 横版悬浮：选中标签放大比例（1 + 0.15 × 强度） */
+    public static final float LABEL_GROW = 0.15f;
 
     public static float easeOutCubic(final float t) {
         float u = 1f - t;

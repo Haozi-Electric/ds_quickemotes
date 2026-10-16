@@ -95,6 +95,17 @@ public class EmoteWheelScreen extends Screen {
     private float titleAlpha;
     private float panelAlpha;
 
+    // 横版悬浮：选中标签放大强度（与冷却期同步保持）
+    private final float[] labelGrowArr = new float[WheelLayout.MAX_SECTORS];
+
+    // 翻页交叉淡化（旧页快照 ×(1-t) + 新页 ×t；含几何——每页扇区数可能不同）
+    private static final long PAGE_NONE = -1_000_000_000L;
+    private long pageT0 = PAGE_NONE;
+    private WheelLayout prevPageLayout;
+    private List<WheelRenderer.Slot> prevPageSlots;
+    /** 翻页后楔形直接吸附目标角度（扇区数变化时角度语义已变，滑动会晕） */
+    private boolean snapWedge;
+
     // 预览区（每帧在 render 中更新）与拖拽状态
     private boolean previewVisible;
     private double previewLeft;
@@ -292,8 +303,10 @@ public class EmoteWheelScreen extends Screen {
             noTargetSince = NO_TARGET_SINCE;
             hoverTargetDeg = (float) (hoveredSector * layout.sectorDegrees());
             redTarget = hoveredSector == WheelLayout.CANCEL_SECTOR ? 1f : 0f;
-            if (hoverAlpha < 0.05f) {
-                hoverPosDeg = hoverTargetDeg;  // 已熄灭时进入 → 直接出现在目标处，不打残影长扫
+            if (snapWedge || hoverAlpha < 0.05f) {
+                // 翻页后（角度语义已变）或已熄灭时进入 → 直接吸附目标，不打残影长扫/跨页滑动
+                hoverPosDeg = hoverTargetDeg;
+                snapWedge = false;
             }
             lastHovered = hoveredSector;
         } else if (prevHover >= 0) {
@@ -356,6 +369,12 @@ public class EmoteWheelScreen extends Screen {
         int display = displaySector(now);
         titleAlpha = WheelAnim.smooth(titleAlpha, display >= 0 ? 1f : 0f, WheelAnim.TITLE_TAU, dt);
         panelAlpha = WheelAnim.smooth(panelAlpha, display > 0 ? 1f : 0f, WheelAnim.TITLE_TAU, dt);
+
+        // ---- 横版悬浮：选中标签放大（与冷却期同步保持）----
+        for (int sector = 0; sector < WheelLayout.MAX_SECTORS; sector++) {
+            labelGrowArr[sector] = WheelAnim.smooth(labelGrowArr[sector],
+                    display == sector ? 1f : 0f, WheelAnim.LABEL_GROW_TAU, dt);
+        }
     }
 
     private static int indicatorRgb(final WheelRenderer.IndicatorState state) {
@@ -483,9 +502,15 @@ public class EmoteWheelScreen extends Screen {
             DragonPreview.render(graphics, player, partialTick, previewCenterX, sideTop + sideHeight - 18, previewScale);
         }
 
-        // 轮盘本体（内部自带 flush；半径随开屏动画缩放，楔形高亮由动画状态驱动）
+        // 轮盘本体：翻页时旧页快照 ×(1-t) + 新页 ×t 交叉淡化（标签与几何统一处理，
+        // 每页扇区数可能不同所以几何也要淡化）；半径随开屏动画缩放，楔形高亮由动画状态驱动
+        float pageBlend = WheelAnim.easeOutCubic(Mth.clamp((now - pageT0) / WheelAnim.PAGE_MS, 0f, 1f));
+        if (prevPageSlots != null && pageBlend < 0.999f) {
+            WheelRenderer.render(graphics, prevPageLayout, centerX, centerY, prevPageSlots, labelStyle,
+                    labelLeftBound, labelRightBound, openAlpha * (1f - pageBlend), 0f, 0f, 0f);
+        }
         WheelRenderer.render(graphics, visualLayout(), centerX, centerY, slots, labelStyle,
-                labelLeftBound, labelRightBound, openAlpha, hoverPosDeg, hoverAlpha, redness);
+                labelLeftBound, labelRightBound, openAlpha * pageBlend, hoverPosDeg, hoverAlpha, redness);
 
         // 顶部悬停名称（放大；冷却期内保持，与高亮同步淡入淡出）
         String headerLabel = display >= 0 && display < slots.size() ? slots.get(display).label() : "";
@@ -757,7 +782,15 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
         if (scrollY != 0 && pageCount() > 1) {
-            page = Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1);
+            int next = Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1);
+            if (next != page) {
+                // 捕获旧页快照（几何 + 槽位动画值）用于 120ms 交叉淡化；楔形翻页后吸附目标
+                prevPageLayout = visualLayout();
+                prevPageSlots = buildSlots(currentLayout(), currentEntries());
+                pageT0 = Util.getMillis();
+                snapWedge = true;
+                page = next;
+            }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -923,16 +956,16 @@ public class EmoteWheelScreen extends Screen {
         return Component.translatable("ds_quickemotes.combo.default_name").getString();
     }
 
-    /** 由动画状态构建渲染槽位（指示灯颜色/强度已由 updateAnimations 逐帧平滑） */
+    /** 由动画状态构建渲染槽位（指示灯颜色/强度/标签放大已由 updateAnimations 逐帧平滑） */
     private List<WheelRenderer.Slot> buildSlots(final WheelLayout layout, final List<WheelEntry> entries) {
         List<WheelRenderer.Slot> slots = new ArrayList<>(layout.sectorCount());
-        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, 0, 0f));
+        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, 0, 0f, labelGrowArr[WheelLayout.CANCEL_SECTOR]));
 
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
             int index = sector - 1;
 
             if (index >= entries.size()) {
-                slots.add(new WheelRenderer.Slot("", 0, 0f));
+                slots.add(new WheelRenderer.Slot("", 0, 0f, 0f));
                 continue;
             }
 
@@ -941,7 +974,7 @@ public class EmoteWheelScreen extends Screen {
                     | ((int) indicatorR[sector] << 16)
                     | ((int) indicatorG[sector] << 8)
                     | (int) indicatorB[sector];
-            slots.add(new WheelRenderer.Slot(entries.get(index).label(), color, intensity));
+            slots.add(new WheelRenderer.Slot(entries.get(index).label(), color, intensity, labelGrowArr[sector]));
         }
 
         return slots;
