@@ -1,5 +1,6 @@
 package com.hoz.ds_quickemotes.client.wheel;
 
+import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -66,7 +67,13 @@ public final class WheelRenderer {
 
     public static void render(final GuiGraphics graphics, final WheelLayout layout, final int centerX, final int centerY,
                               final int hoveredSector, final List<Slot> slots, final QuickEmotesConfig.LabelStyle labelStyle,
-                              final int labelLeftBound, final int labelRightBound) {
+                              final int labelLeftBound, final int labelRightBound, final float alpha) {
+        if (alpha <= 0.004f) {
+            return;
+        }
+
+        // 开屏/关屏的整体不透明度：所有几何与文字统一乘进各自的 alpha
+        final int textColor = WheelAnim.mulAlpha(TEXT_COLOR, alpha);
         VertexConsumer vertices = graphics.bufferSource().getBuffer(RenderType.gui());
         Matrix4f matrix = graphics.pose().last().pose();
 
@@ -80,29 +87,33 @@ public final class WheelRenderer {
                 if (lit) {
                     // 亮灯扇区：取消渐变，统一更暗更实，与普通扇区拉开区分度
                     emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                            startDeg, endDeg, COLOR_SECTOR_ACTIVE_FLOATING);
+                            startDeg, endDeg, WheelAnim.mulAlpha(COLOR_SECTOR_ACTIVE_FLOATING, alpha));
                 } else {
                     // 角向浅→深渐变，让分区在悬浮排布下也能一眼看清
                     emitGradientAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                            startDeg, endDeg, COLOR_SECTOR_GRADIENT_LIGHT, COLOR_SECTOR_GRADIENT_DARK);
+                            startDeg, endDeg, WheelAnim.mulAlpha(COLOR_SECTOR_GRADIENT_LIGHT, alpha),
+                            WheelAnim.mulAlpha(COLOR_SECTOR_GRADIENT_DARK, alpha));
                 }
             } else {
                 emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, lit ? COLOR_BACKGROUND_ACTIVE : COLOR_BACKGROUND);
+                        startDeg, endDeg, WheelAnim.mulAlpha(lit ? COLOR_BACKGROUND_ACTIVE : COLOR_BACKGROUND, alpha));
             }
         }
 
         // 取消扇区保持平坦暗底（随后叠加白提亮）
         emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR), COLOR_BACKGROUND);
+                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
+                WheelAnim.mulAlpha(COLOR_BACKGROUND, alpha));
 
         emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR), COLOR_CANCEL_TINT);
+                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
+                WheelAnim.mulAlpha(COLOR_CANCEL_TINT, alpha));
 
         if (hoveredSector >= 0) {
             int color = hoveredSector == WheelLayout.CANCEL_SECTOR ? COLOR_CANCEL : COLOR_HIGHLIGHT;
             emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                    layout.startAngleDeg(hoveredSector), layout.endAngleDeg(hoveredSector), color);
+                    layout.startAngleDeg(hoveredSector), layout.endAngleDeg(hoveredSector),
+                    WheelAnim.mulAlpha(color, alpha));
         }
 
         // 外环指示灯：取消扇区没有指示灯；部分在播用橙色提示「组合已不完整」
@@ -118,7 +129,8 @@ public final class WheelRenderer {
             };
             if (indicatorColor != 0) {
                 emitAnnulus(vertices, matrix, centerX, centerY, layout.bandInnerRadius(), layout.outerRadius(),
-                        layout.startAngleDeg(sector), layout.endAngleDeg(sector), indicatorColor);
+                        layout.startAngleDeg(sector), layout.endAngleDeg(sector),
+                        WheelAnim.mulAlpha(indicatorColor, alpha));
             }
         }
 
@@ -134,9 +146,9 @@ public final class WheelRenderer {
             boolean floating = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
 
             if (floating) {
-                drawFloatingLabel(graphics, layout, centerX, centerY, sector, label, labelLeftBound, labelRightBound);
+                drawFloatingLabel(graphics, layout, centerX, centerY, sector, label, labelLeftBound, labelRightBound, textColor);
             } else {
-                drawSectorText(graphics, layout, centerX, centerY, sector, label);
+                drawSectorText(graphics, layout, centerX, centerY, sector, label, textColor);
             }
         }
     }
@@ -220,7 +232,7 @@ public final class WheelRenderer {
      */
     private static void drawFloatingLabel(final GuiGraphics graphics, final WheelLayout layout,
                                           final int centerX, final int centerY, final int sector, final String label,
-                                          final int leftBound, final int rightBound) {
+                                          final int leftBound, final int rightBound, final int textColor) {
         Font font = Minecraft.getInstance().font;
         double angle = Math.toRadians(layout.centerAngleDeg(sector));
         double anchorDistance = layout.outerRadius() + 4;
@@ -244,7 +256,7 @@ public final class WheelRenderer {
         left = Mth.clamp(left, (double) leftBound, rightBound - (double) textWidth);
         top = Mth.clamp(top, centerY - layout.outerRadius() + 1.0, centerY + layout.outerRadius() + 8.0 - textHeight);
 
-        graphics.drawString(font, text, (int) left, (int) top, TEXT_COLOR, true);
+        graphics.drawString(font, text, (int) left, (int) top, textColor, true);
     }
 
     /**
@@ -256,7 +268,7 @@ public final class WheelRenderer {
      */
     private static void drawSectorText(final GuiGraphics graphics, final WheelLayout layout,
                                        final int centerX, final int centerY,
-                                       final int sector, final String label) {
+                                       final int sector, final String label, final int textColor) {
         Font font = Minecraft.getInstance().font;
         double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
         boolean flipped = Math.cos(centerRad) < 0;
@@ -290,7 +302,7 @@ public final class WheelRenderer {
             pose.pushPose();
             pose.translate(along, across, 0);
             pose.scale(scale, scale, 1);
-            graphics.drawString(font, line, 0, 0, TEXT_COLOR, true);
+            graphics.drawString(font, line, 0, 0, textColor, true);
             pose.popPose();
         }
 

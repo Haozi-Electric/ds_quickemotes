@@ -4,6 +4,7 @@ import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEm
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.QuickEmoteKeybinds;
 import com.hoz.ds_quickemotes.client.WheelMode;
+import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.client.preview.DragonPreview;
 import com.hoz.ds_quickemotes.client.wheel.WheelLayout;
 import com.hoz.ds_quickemotes.client.wheel.WheelMemory;
@@ -12,6 +13,7 @@ import com.hoz.ds_quickemotes.combo.ComboActivation;
 import com.hoz.ds_quickemotes.combo.EmoteCombo;
 import com.hoz.ds_quickemotes.combo.EmoteComboStore;
 import com.hoz.ds_quickemotes.combo.ForceLoop;
+import com.hoz.ds_quickemotes.client.widget.FadingWidget;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
 import com.hoz.ds_quickemotes.client.widget.WheelStyle;
@@ -19,6 +21,7 @@ import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -51,6 +54,21 @@ public class EmoteWheelScreen extends Screen {
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
+
+    // 开屏/关屏动画（屏幕实例每轮新建 → 状态天然重置）
+    private enum Phase { OPENING, OPEN, CLOSING }
+
+    private Phase phase = Phase.OPENING;
+    private long phaseStartMs = Util.getMillis();
+    private float openScale;
+    private float openAlpha;
+    private float closeStartA;
+    private float closeStartS;
+    /** 关屏动画已播完、本帧结束时关屏 */
+    private boolean finishingClose;
+    /** 触发键当前是否按住（关屏动画期间重新按住 → 播完后直接重开） */
+    private boolean triggerHeld = true;
+    private final List<FadingWidget> hudWidgets = new ArrayList<>();
 
     // 预览区（每帧在 render 中更新）与拖拽状态
     private boolean previewVisible;
@@ -122,6 +140,13 @@ public class EmoteWheelScreen extends Screen {
         addRenderableWidget(styleButton);
         addRenderableWidget(previewLock);
         addRenderableWidget(editCombos);
+
+        // 收集供开屏/关屏统一淡入淡出的控件（窗口 resize 会重跑 init，先清再收）
+        hudWidgets.clear();
+        hudWidgets.add(info);
+        hudWidgets.add(styleButton);
+        hudWidgets.add(previewLock);
+        hudWidgets.add(editCombos);
     }
 
     /** 直接在配置里切换文字排布方式（与配置界面同一数据源），并立即持久化 */
@@ -160,6 +185,59 @@ public class EmoteWheelScreen extends Screen {
         return false;
     }
 
+    // ------------------------------------------------------------ 开屏 / 关屏动画
+
+    private void updatePhase(final long now) {
+        float elapsed = now - phaseStartMs;
+
+        switch (phase) {
+            case OPENING -> {
+                float p = Mth.clamp(elapsed / WheelAnim.OPEN_MS, 0f, 1f);
+                openScale = WheelAnim.easeOutCubic(p);
+                openAlpha = Mth.clamp(elapsed / WheelAnim.OPEN_ALPHA_MS, 0f, 1f);
+                if (p >= 1f) {
+                    phase = Phase.OPEN;
+                }
+            }
+            case OPEN -> {
+                openScale = 1f;
+                openAlpha = 1f;
+            }
+            case CLOSING -> {
+                // 从当前视觉值出发（开屏中途松手也平滑），收缩 + 淡出
+                float e = WheelAnim.easeOutCubic(Mth.clamp(elapsed / WheelAnim.CLOSE_MS, 0f, 1f));
+                openAlpha = closeStartA * (1f - e);
+                openScale = closeStartS * (1f - WheelAnim.CLOSE_SHRINK * e);
+
+                if (elapsed >= WheelAnim.CLOSE_MS) {
+                    if (triggerHeld) {
+                        // 关屏动画期间又按住了触发键 → 直接重新展开（与示范页一致）
+                        phase = Phase.OPENING;
+                        phaseStartMs = now;
+                    } else {
+                        finishingClose = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private void startClosing() {
+        if (phase == Phase.CLOSING) {
+            return;
+        }
+        phaseStartMs = Util.getMillis();
+        closeStartA = openAlpha;
+        closeStartS = openScale;
+        phase = Phase.CLOSING;
+    }
+
+    /** 视觉布局：半径乘开屏进度；交互判定始终用名义布局（宽容手感，与示范页一致） */
+    private WheelLayout visualLayout() {
+        boolean narrowRing = QuickEmotesConfig.LABEL_STYLE.get() == QuickEmotesConfig.LabelStyle.FLOATING;
+        return new WheelLayout(wheelRadius * openScale, 1 + entriesOnPage(page), narrowRing);
+    }
+
     @Override
     public void renderBackground(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 世界保持可见：不绘制原版暗化背景
@@ -169,6 +247,20 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public void render(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+        // 开屏 / 关屏动画推进；关屏动画播完的帧直接关屏（removed 负责收尾）
+        long now = Util.getMillis();
+        updatePhase(now);
+        if (finishingClose) {
+            finishingClose = false;
+            minecraft.setScreen(null);
+            return;
+        }
+
+        // 控件随整体淡入淡出
+        for (FadingWidget widget : hudWidgets) {
+            widget.setAlpha(openAlpha);
+        }
+
         Player player = minecraft.player;
         int centerX = width / 2;
         int centerY = height / 2;
@@ -240,11 +332,14 @@ public class EmoteWheelScreen extends Screen {
 
             int previewCenterX = (rightPanelLeft + rightPanelRight) / 2;
             float previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
+            // 预览随开屏/关屏轻微缩放（实体做 alpha 淡化有渲染风险，缩放是安全的过渡手段）
+            previewScale *= 0.9f + 0.1f * openAlpha;
             DragonPreview.render(graphics, player, partialTick, previewCenterX, sideTop + sideHeight - 18, previewScale);
         }
 
-        // 轮盘本体（内部自带 flush）
-        WheelRenderer.render(graphics, layout, centerX, centerY, hovered, slots, labelStyle, labelLeftBound, labelRightBound);
+        // 轮盘本体（内部自带 flush；半径随开屏动画缩放，alpha 随开屏/关屏淡入淡出）
+        WheelRenderer.render(graphics, visualLayout(), centerX, centerY, hovered, slots, labelStyle,
+                labelLeftBound, labelRightBound, openAlpha);
 
         // 顶部悬停名称（放大）
         drawHeaderLabel(graphics, hovered >= 0 ? slots.get(hovered).label() : "", centerX, centerY - outer - 25);
@@ -254,14 +349,18 @@ public class EmoteWheelScreen extends Screen {
             renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, hoveredEntry);
         }
 
-        // 底部第一行：页码（基于名义半径，与控件行/按钮对齐）
-        graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, centerY + (int) wheelRadius + 12, 0xFFFFFF);
+        // 底部第一行：页码（基于名义半径，与控件行/按钮对齐；全透明帧跳过，见 mulAlpha 注释）
+        if (openAlpha > 0.004f) {
+            graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, centerY + (int) wheelRadius + 12,
+                    WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
+        }
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     private void drawHeaderLabel(final GuiGraphics graphics, final String text, final int centerX, final int topY) {
-        if (text.isEmpty()) {
+        // openAlpha 为 0 时不能画：mulAlpha 会产出 alpha 位为 0 的颜色，被 MC 字体当成不透明（全亮闪现）
+        if (text.isEmpty() || openAlpha <= 0.004f) {
             return;
         }
 
@@ -271,13 +370,13 @@ public class EmoteWheelScreen extends Screen {
         pose.pushPose();
         pose.translate(centerX - scaledWidth / 2.0, topY, 0);
         pose.scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, 0xFFFFFF, true);
+        graphics.drawString(font, text, 0, 0, WheelAnim.mulAlpha(0xFFFFFF, openAlpha), true);
         pose.popPose();
     }
 
     /** 紧凑属性面板：宽度随内容、高度随行数，相对轮盘圆心上下居中，程序化暗色背景 + 细描边 */
     private void renderInfoPanel(final GuiGraphics graphics, final int right, final int maxWidth, final WheelEntry entry) {
-        if (entry == null) {
+        if (entry == null || openAlpha <= 0.004f) {
             return;
         }
 
@@ -299,11 +398,12 @@ public class EmoteWheelScreen extends Screen {
         int left = right - panelWidth;
         int top = Mth.clamp(height / 2 - panelHeight / 2, 4, Math.max(4, height - 4 - panelHeight));
 
-        WheelStyle.panel(graphics, left, top, right, top + panelHeight, WheelStyle.FILL, WheelStyle.BORDER);
+        WheelStyle.panel(graphics, left, top, right, top + panelHeight,
+                WheelAnim.mulAlpha(WheelStyle.FILL, openAlpha), WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
 
         int lineY = top + 5;
         for (AttrLine line : lines) {
-            graphics.drawString(font, line.text(), left + 6, lineY, line.color(), true);
+            graphics.drawString(font, line.text(), left + 6, lineY, WheelAnim.mulAlpha(line.color(), openAlpha), true);
             lineY += 10;
         }
     }
@@ -390,11 +490,27 @@ public class EmoteWheelScreen extends Screen {
     // ------------------------------------------------------------ 输入
 
     @Override
+    public boolean keyPressed(final int keyCode, final int scanCode, final int modifiers) {
+        if (phase == Phase.CLOSING
+                && (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
+                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode))) {
+            // 关屏动画期间重新按住触发键 → 动画播完后直接重开（与示范页一致）
+            triggerHeld = true;
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
         if (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
                 || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode)) {
+            triggerHeld = false;
             applyHoveredAndClose();
             return true;
+        }
+        if (phase == Phase.CLOSING) {
+            return true;   // 关屏动画期间锁定其余输入
         }
         return super.keyReleased(keyCode, scanCode, modifiers);
     }
@@ -411,7 +527,11 @@ public class EmoteWheelScreen extends Screen {
         }
         if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
                 || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+            triggerHeld = false;
             applyHoveredAndClose();
+            return true;
+        }
+        if (phase == Phase.CLOSING) {
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
@@ -419,6 +539,9 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseDragged(final double mouseX, final double mouseY, final int button, final double dragX, final double dragY) {
+        if (phase == Phase.CLOSING) {
+            return true;
+        }
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             // 预览区内左键拖拽 = 旋转（横向自旋、纵向翻转，无死区）
             DragonPreview.addRotation((float) (-dragX / 5.0), (float) (-dragY / 5.0));
@@ -434,6 +557,14 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+        if (phase == Phase.CLOSING) {
+            if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
+                    || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+                triggerHeld = true;   // 关屏动画期间重新按住 → 播完后直接重开
+            }
+            return true;
+        }
+
         // 控件（编辑按钮等）优先消费点击，避免误触扇区切换
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
@@ -473,6 +604,9 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(final double mouseX, final double mouseY, final double scrollX, final double scrollY) {
+        if (phase == Phase.CLOSING) {
+            return true;
+        }
         if (scrollY != 0 && pageCount() > 1) {
             page = Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1);
             return true;
@@ -483,13 +617,18 @@ public class EmoteWheelScreen extends Screen {
     // ------------------------------------------------------------ 应用
 
     private void applyHoveredAndClose() {
+        if (phase == Phase.CLOSING) {
+            return;   // 关屏动画进行中，防重入（防呆已点过也不会二次触发）
+        }
+
         if (!clickedThisSession) {
             WheelLayout layout = currentLayout();
             applySector(layout.sectorAt(mouseGuiX() - width / 2.0, mouseGuiY() - height / 2.0), false);
         }
 
         clickedThisSession = false; // 不影响下一轮（屏幕实例本就每轮新建）
-        minecraft.setScreen(null);
+        // 表情已在松手瞬间生效；随后播放 90ms 收起动画（期间输入锁定），播完才真正关屏
+        startClosing();
     }
 
     private void applySector(final int sector, final boolean forceToggle) {
