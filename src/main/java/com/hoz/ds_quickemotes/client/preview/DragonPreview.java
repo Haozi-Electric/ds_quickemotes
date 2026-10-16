@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Quaternionf;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +50,13 @@ public final class DragonPreview {
     private static float pitch = DEFAULT_PITCH;
     private static double panX;
     private static double panY;
+
+    /**
+     * 实时动画时钟：与 DS 假龙（DragonEntity.globalTickCount）同源——逐帧累加真实经过时间。
+     * 世界里的龙 = 整数 tickCount + 真实 partialTick；假龙 = 实时时钟；
+     * 两者都逐帧连续，因此皮肤界面的假龙和世界龙同样丝滑。
+     */
+    private static double realtimeAnimationClock;
 
     private DragonPreview() { }
 
@@ -98,6 +106,9 @@ public final class DragonPreview {
             return;
         }
 
+        // 实时动画时钟推进（与 DS 假龙 globalTickCount 同源）
+        realtimeAnimationClock += Minecraft.getInstance().getTimer().getRealtimeDeltaTicks();
+
         // 目标未变且一次性预览动画已播完 → 重播（预览锁定期间鼠标移出轮盘也会持续循环；此处每帧检查）
         if (!currentTarget.isEmpty() && nonePlaying()) {
             for (DragonEmote emote : currentTarget) {
@@ -129,6 +140,10 @@ public final class DragonPreview {
         dispatcher.setRenderShadow(true);
         pose.popPose();
         Lighting.setupFor3DItems();
+
+        // 图层保证：清空深度缓冲 → 之后绘制的所有 UI（含文字与半透明几何）必然叠在龙模型上层，
+        // 大体型/大缩放模型的任何部位都不会穿到 UI 前面（颜色混合不受影响）。
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, false);
     }
 
     private static boolean nonePlaying() {
@@ -167,6 +182,14 @@ public final class DragonPreview {
             @Override
             public Player getPlayer() {
                 return fakePlayer;
+            }
+
+            @Override
+            public double getTick(final Object obj) {
+                // 与 DS 假龙（皮肤界面/编辑器）同款的实时动画时钟：逐帧连续推进，GUI 内动画丝滑；
+                // 默认实现用玩家整数 tickCount，只有配合渲染 partialTick 才连续（易受写死的 partialTick 影响）。
+                // +200 与 DS 一致，避免负 tick 导致 T-pose。
+                return realtimeAnimationClock + 200;
             }
         };
         // 必须设置：标准 predicate 会做 DRAGONS_JUMPING.getOrDefault(playerId, ...)，
