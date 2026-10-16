@@ -22,7 +22,7 @@
   "ds_quickemotes.wheel.style_floating": "横版悬浮",
   "ds_quickemotes.wheel.lock_preview": "预览锁定",
   "ds_quickemotes.wheel.lock_preview_tooltip": "鼠标移出扇区后保持最后的预览表情",
-  "ds_quickemotes.wheel.info_tooltip": "表情轮盘：\n按住快捷键显示轮盘，移动鼠标到扇区后松开即应用（对同一扇区再次操作则关闭）。\n左键点击扇区＝直接开关；右键点击＝强制循环（红色指示灯，动作播完自动续上）。\n滚轮翻页；右侧预览区左键拖动旋转、右键拖动平移。\n悬停「取消所有表情」扇区并松手＝停止全部。",
+  "ds_quickemotes.wheel.info_tooltip": "■ 这是表情轮盘。\n- 按住快捷键显示轮盘，移到目标扇区后松开即应用；对同一扇区再次操作则关闭。\n- 左键点击扇区可直接开关表情；右键点击为§6强制循环§r§f（红色指示灯，动作播完自动续上）。\n- 使用§6鼠标滚轮§r§f翻页；悬停「取消所有表情」扇区松手可停止全部。\n- 右侧预览区：左键拖动旋转、右键拖动平移。",
   "ds_quickemotes.editor.title": "编辑表情组合",
   "ds_quickemotes.editor.todo": "编辑器将在后续版本接入",
 

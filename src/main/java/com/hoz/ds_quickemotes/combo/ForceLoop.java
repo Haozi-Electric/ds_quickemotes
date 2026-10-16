@@ -23,9 +23,33 @@ import java.util.stream.Collectors;
  * - 死亡 / 切换维度 / 取消全部 → clear()。
  */
 public final class ForceLoop {
+    /** DS 的表情槽上限（DragonEntity.MAX_EMOTES） */
+    private static final int MAX_EMOTES = 4;
+
     private static final Map<String, List<DragonEmote>> TARGETS = new HashMap<>();
 
     private ForceLoop() { }
+
+    /**
+     * 按 DS 原版规则判断目标是否可能全部激活（决定能否强制循环）：
+     * - 总槽位 ≤ 4（DS 只有 4 个表情槽）；
+     * - 非 blend（互斥层）最多 1 个——两个非 blend 无法共存，DS 的 beginPlayingEmote 会互相踢除。
+     * 不满足时说明"正常启用也无法全部生效"，强制循环同样按不动。
+     */
+    public static boolean canForce(final List<DragonEmote> emotes) {
+        if (emotes.isEmpty() || emotes.size() > MAX_EMOTES) {
+            return false;
+        }
+
+        int nonBlend = 0;
+        for (DragonEmote emote : emotes) {
+            if (!emote.blend() && ++nonBlend > 1) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public static boolean isForced(final List<DragonEmote> emotes) {
         return !emotes.isEmpty() && TARGETS.containsKey(keyOf(emotes));

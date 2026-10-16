@@ -21,7 +21,7 @@ public class SimpleToggle extends AbstractWidget {
     private final Consumer<Boolean> onToggle;
 
     public SimpleToggle(final int x, final int y, final Component label, final boolean initial, final Consumer<Boolean> onToggle) {
-        super(x, y, Minecraft.getInstance().font.width(label) + 18, 16, label);
+        super(x, y, Minecraft.getInstance().font.width(label) + 18, 18, label);
         this.checked = initial;
         this.onToggle = onToggle;
     }

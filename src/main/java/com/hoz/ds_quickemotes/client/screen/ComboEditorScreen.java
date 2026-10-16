@@ -7,23 +7,19 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
-import java.util.Map;
-
 /**
  * 组合编辑器骨架（M6 实现完整两级菜单）。
  * M4 仅提供入口与关屏回路，保证轮盘底部按钮可用。
  */
 public class ComboEditorScreen extends Screen {
-    /** 编辑器打开期间同样挂起 DS 全局表情快捷键（其监听在任意非 DS 界面都会触发绑定表情） */
-    private Map<Integer, String> savedEmoteKeybinds;
-
     public ComboEditorScreen() {
         super(Component.translatable("ds_quickemotes.editor.title"));
     }
 
     @Override
     protected void init() {
-        savedEmoteKeybinds = DSEmoteBridge.suspendEmoteKeybinds();
+        // 编辑器打开期间同样挂起 DS 全局表情快捷键（其监听在任意非 DS 界面都会触发绑定表情）
+        DSEmoteBridge.suspendEmoteKeybinds();
 
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
                 .bounds(width / 2 - 60, height - 34, 120, 20)
@@ -32,10 +28,7 @@ public class ComboEditorScreen extends Screen {
 
     @Override
     public void removed() {
-        if (savedEmoteKeybinds != null) {
-            DSEmoteBridge.restoreEmoteKeybinds(savedEmoteKeybinds);
-            savedEmoteKeybinds = null;
-        }
+        DSEmoteBridge.restoreEmoteKeybinds();
         super.removed();
     }
 

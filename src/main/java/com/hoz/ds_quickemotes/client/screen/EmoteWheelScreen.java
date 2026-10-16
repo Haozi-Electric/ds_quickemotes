@@ -86,8 +86,15 @@ public class EmoteWheelScreen extends Screen {
         // 底部行基于名义半径定位（与文字排布模式无关，避免切换样式时控件跳动）
         int bottomY = height / 2 + (int) wheelRadius;
 
-        // 第三行：控件行——文字排布切换 + 预览锁定（简约样式）
-        styleButton = new SimpleButton(0, 0, 80, 16, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
+        // 工具区（矩形排版、元素几何空隙等宽）：
+        // 第一行 [ⓘ][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
+        int gap = 6;
+        int itemHeight = 18;
+
+        SimpleButton info = new SimpleButton(0, 0, itemHeight, itemHeight, Component.literal("ⓘ"), () -> { });
+        info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.info_tooltip")));
+
+        styleButton = new SimpleButton(0, 0, 80, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
         styleButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.style_tooltip")));
 
         // 预览锁定：直接读写配置项（可记忆，与配置界面同一数据源）
@@ -97,16 +104,24 @@ public class EmoteWheelScreen extends Screen {
         });
         previewLock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.lock_preview_tooltip")));
 
-        int controlsWidth = styleButton.getWidth() + 8 + previewLock.getWidth();
-        int controlsX = width / 2 - controlsWidth / 2;
-        styleButton.setPosition(controlsX, bottomY + 26);
-        previewLock.setPosition(controlsX + styleButton.getWidth() + 8, bottomY + 26);
+        int rowWidth = info.getWidth() + gap + styleButton.getWidth() + gap + previewLock.getWidth();
+        int rowX = width / 2 - rowWidth / 2;
+        int rowY = bottomY + 26;
+
+        info.setPosition(rowX, rowY);
+        rowX += info.getWidth() + gap;
+        styleButton.setPosition(rowX, rowY);
+        rowX += styleButton.getWidth() + gap;
+        previewLock.setPosition(rowX, rowY);
+
+        // 第二行：编辑按钮宽度 = 第一行总宽，四元素构成等空隙矩形
+        SimpleButton editCombos = new SimpleButton(width / 2 - rowWidth / 2, rowY + itemHeight + gap, rowWidth, itemHeight,
+                Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen()));
+
+        addRenderableWidget(info);
         addRenderableWidget(styleButton);
         addRenderableWidget(previewLock);
-
-        // 第四行：打开组合编辑器（点击进入，而不是松开应用；由控件优先消费点击）
-        addRenderableWidget(new SimpleButton(width / 2 - EDIT_BUTTON_WIDTH / 2, bottomY + 48, EDIT_BUTTON_WIDTH, 20,
-                Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen())));
+        addRenderableWidget(editCombos);
     }
 
     /** 直接在配置里切换文字排布方式（与配置界面同一数据源），并立即持久化 */
@@ -492,13 +507,15 @@ public class EmoteWheelScreen extends Screen {
                 if (entry.comboKey() != null) {
                     ComboActivation.deactivate(entry.comboKey());
                 }
-            } else {
+            } else if (ForceLoop.canForce(emotes)) {
+                // 按 DS 原版规则可全部激活（≤4 槽位、非 blend 至多 1 个）才允许强制
                 DSEmoteBridge.startGroup(player, emotes);
                 ForceLoop.setForced(emotes, true);
                 if (entry.comboKey() != null) {
                     ComboActivation.activate(entry.comboKey());
                 }
             }
+            // 不可全部激活的目标：按不动（不启动、不标记，与"正常启用也无法全生效"一致）
             return;
         }
 
