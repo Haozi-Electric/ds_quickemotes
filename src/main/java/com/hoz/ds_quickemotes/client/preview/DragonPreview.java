@@ -146,19 +146,6 @@ public final class DragonPreview {
         // 实时动画时钟推进（与 DS 假龙 globalTickCount 同源）
         realtimeAnimationClock += Minecraft.getInstance().getTimer().getRealtimeDeltaTicks();
 
-        // 目标中的非循环表情播完后重播：stop → begin → forceAnimationReset。
-        // 只 begin 会被 GeckoLib 的同名动画去重吞掉（悬停别的表情之所以能重播，是因为它走了 setTarget 的重置路径）；
-        // idle / loops 表情不参与判定，避免 blend 预览里的 idle 永远阻塞一次性动画的重播。
-        if (needsReplay()) {
-            for (DragonEmote emote : currentTarget) {
-                if (!emote.loops() && !dragon.isPlayingEmote(emote)) {
-                    dragon.stopEmote(emote);
-                    dragon.beginPlayingEmote(emote);
-                }
-            }
-            armEmoteControllers();
-        }
-
         ClientDragonRenderer.partialTick = partialTick;
 
         Quaternionf rotation = Axis.ZP.rotationDegrees(180);
@@ -203,16 +190,6 @@ public final class DragonPreview {
         // 图层保证：清空深度缓冲 → 之后绘制的所有 UI（含文字与半透明几何）必然叠在龙模型上层，
         // 大体型/大缩放模型的任何部位都不会穿到 UI 前面（颜色混合不受影响）。
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, false);
-    }
-
-    /** 是否有非循环目标已经停下（idle/loops 表情不参与，避免阻塞一次性动画的重播） */
-    private static boolean needsReplay() {
-        for (DragonEmote emote : currentTarget) {
-            if (!emote.loops() && !dragon.isPlayingEmote(emote)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void ensure(final Player player) {
@@ -266,10 +243,14 @@ public final class DragonPreview {
         panY = 0;
     }
 
-    /** 静音副本：预览不播放表情音效 */
+    /**
+     * 静音副本：预览不播放表情音效。
+     * loops 强制为 true：预览希望一次性动画也持续循环；交给 DS 的 thenLoop 原生循环，
+     * 不要靠"播完重播 + 强制重置控制器"（那会让模型每个循环都跳回初始状态）。
+     */
     private static DragonEmote silentCopy(final DragonEmote emote) {
         return new DragonEmote(emote.animationKey(), emote.translationOverride(), emote.speed(), emote.duration(),
-                emote.loops(), emote.blend(), emote.locksHead(), emote.locksTail(), emote.thirdPerson(),
+                true, emote.blend(), emote.locksHead(), emote.locksTail(), emote.thirdPerson(),
                 emote.canMove(), Optional.empty());
     }
 
