@@ -94,6 +94,9 @@ public class EmoteWheelScreen extends Screen {
     // 顶部名称 / 属性面板（与高亮冷却同步保持；穿过中心洞不闪断）
     private float titleAlpha;
     private float panelAlpha;
+    /** 淡出期间沿用的最后内容（display 归 -1 后不能立刻清空，否则标题/面板会硬消失） */
+    private String lastHeaderText = "";
+    private WheelEntry lastPanelEntry;
 
     // 横版悬浮：选中标签放大强度（与冷却期同步保持）
     private final float[] labelGrowArr = new float[WheelLayout.MAX_SECTORS];
@@ -304,8 +307,11 @@ public class EmoteWheelScreen extends Screen {
             hoverTargetDeg = (float) (hoveredSector * layout.sectorDegrees());
             redTarget = hoveredSector == WheelLayout.CANCEL_SECTOR ? 1f : 0f;
             if (snapWedge || hoverAlpha < 0.05f) {
-                // 翻页后（角度语义已变）或已熄灭时进入 → 直接吸附目标，不打残影长扫/跨页滑动
+                // 翻页后（角度语义已变）或已熄灭时进入 → 位置与颜色都直接吸附目标：
+                // 从不可见中出现没有"源颜色"可过渡，否则淡入前几帧会先闪蓝再变红；
+                // 颜色渐变只留给「可见状态下滑动」（蓝色划过去才逐渐变红）
                 hoverPosDeg = hoverTargetDeg;
+                redness = redTarget;
                 snapWedge = false;
             }
             lastHovered = hoveredSector;
@@ -512,13 +518,19 @@ public class EmoteWheelScreen extends Screen {
         WheelRenderer.render(graphics, visualLayout(), centerX, centerY, slots, labelStyle,
                 labelLeftBound, labelRightBound, openAlpha * pageBlend, hoverPosDeg, hoverAlpha, redness);
 
-        // 顶部悬停名称（放大；冷却期内保持，与高亮同步淡入淡出）
-        String headerLabel = display >= 0 && display < slots.size() ? slots.get(display).label() : "";
-        drawHeaderLabel(graphics, headerLabel, centerX, centerY - outer - 25);
+        // 顶部悬停名称（放大；冷却期内保持，与高亮同步淡入淡出；
+        // 淡出期间沿用最后文本——随 display 归零清空会硬消失，淡出 alpha 还没走完）
+        if (display >= 0 && display < slots.size()) {
+            lastHeaderText = slots.get(display).label();
+        }
+        drawHeaderLabel(graphics, lastHeaderText, centerX, centerY - outer - 25);
 
-        // 左侧：紧凑属性面板（宽高随内容、相对圆心上下居中、程序化背景）
+        // 左侧：紧凑属性面板（宽高随内容、相对圆心上下居中、程序化背景；淡出期间沿用最后条目）
+        if (displayEntry != null) {
+            lastPanelEntry = displayEntry;
+        }
         if (infoPanelSpace) {
-            renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, displayEntry);
+            renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, lastPanelEntry);
         }
 
         // 底部第一行：页码（基于名义半径，与控件行/按钮对齐；全透明帧跳过，见 mulAlpha 注释）
