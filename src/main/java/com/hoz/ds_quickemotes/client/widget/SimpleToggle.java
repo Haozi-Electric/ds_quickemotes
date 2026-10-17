@@ -26,7 +26,12 @@ public class SimpleToggle extends FadingWidget {
     private float onA;
 
     public SimpleToggle(final int x, final int y, final Component label, final boolean initial, final Consumer<Boolean> onToggle) {
-        super(x, y, Minecraft.getInstance().font.width(label) + 18, 18, label);
+        this(x, y, Minecraft.getInstance().font.width(label) + 18, label, initial, onToggle);
+    }
+
+    /** 固定宽度版本（编辑器里与输入框拼成一行） */
+    public SimpleToggle(final int x, final int y, final int width, final Component label, final boolean initial, final Consumer<Boolean> onToggle) {
+        super(x, y, width, 18, label);
         this.checked = initial;
         this.onToggle = onToggle;
     }

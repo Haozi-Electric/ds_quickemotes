@@ -22,6 +22,10 @@
   "ds_quickemotes.configuration.wheel.pageSize.tooltip": "每页表情数量（1~9），不含固定的「取消所有表情」扇区",
   "ds_quickemotes.configuration.wheel.labelStyle.tooltip": "径向 = 文字沿扇区；横版悬浮 = 文字横排悬浮在轮盘外侧",
   "ds_quickemotes.configuration.wheel.previewLock.tooltip": "鼠标移出扇区后保持最后的预览表情；悬停「取消所有表情」扇区可复位为站桩表情",
+  "ds_quickemotes.configuration.editor": "组合编辑器",
+  "ds_quickemotes.configuration.editor.button": "组合编辑器",
+  "ds_quickemotes.configuration.editor.previewLock": "编辑器预览锁定",
+  "ds_quickemotes.configuration.editor.previewLock.tooltip": "开启后，编辑器内鼠标离开表情/组合仍保持最后的预览（与轮盘预览锁定独立）",
 
   "ds_quickemotes.combo.default_name": "自定义表情组合",
 
@@ -45,6 +49,8 @@
   "ds_quickemotes.editor.delete": "删除",
   "ds_quickemotes.editor.done": "完成",
   "ds_quickemotes.editor.cancel": "取消",
+  "ds_quickemotes.editor.lock_preview": "预览锁定",
+  "ds_quickemotes.editor.lock_preview_tooltip": "开启后，鼠标离开表情/组合仍保持最后的预览（独立于轮盘预览锁定）",
   "ds_quickemotes.editor.empty_list": "暂无组合，点「新建」创建",
   "ds_quickemotes.editor.select_hint": "先在左侧选择一个组合",
   "ds_quickemotes.editor.member_count": "成员 %s/%s",

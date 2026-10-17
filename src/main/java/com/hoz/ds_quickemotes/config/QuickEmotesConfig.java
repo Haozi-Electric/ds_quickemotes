@@ -23,6 +23,8 @@ public final class QuickEmotesConfig {
     public static final ModConfigSpec.IntValue PAGE_SIZE;
     public static final ModConfigSpec.EnumValue<LabelStyle> LABEL_STYLE;
     public static final ModConfigSpec.BooleanValue PREVIEW_LOCK;
+    /** 组合编辑器预览锁定（与轮盘的 PREVIEW_LOCK 独立） */
+    public static final ModConfigSpec.BooleanValue EDITOR_PREVIEW_LOCK;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -47,6 +49,13 @@ public final class QuickEmotesConfig {
         PREVIEW_LOCK = builder
                 .comment("预览锁定：开启后鼠标移出扇区仍保持最后的预览表情（悬停「取消所有表情」扇区可复位）")
                 .translation("ds_quickemotes.configuration.wheel.previewLock")
+                .define("previewLock", false);
+        builder.pop();
+
+        builder.comment("组合编辑器").translation("ds_quickemotes.configuration.editor").push("editor");
+        EDITOR_PREVIEW_LOCK = builder
+                .comment("编辑器预览锁定：开启后鼠标离开表情/组合仍保持最后的预览")
+                .translation("ds_quickemotes.configuration.editor.previewLock")
                 .define("previewLock", false);
         builder.pop();
 

@@ -8,12 +8,15 @@ import com.hoz.ds_quickemotes.client.util.EmoteAttributeLines;
 import com.hoz.ds_quickemotes.client.widget.FadingWidget;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleRow;
+import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
 import com.hoz.ds_quickemotes.client.widget.WheelStyle;
 import com.hoz.ds_quickemotes.combo.EmoteCombo;
 import com.hoz.ds_quickemotes.combo.EmoteComboStore;
+import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -38,6 +41,9 @@ public class ComboEditorScreen extends Screen {
     private static final int BOTTOM_BUTTON_WIDTH = 72;
     private static final int BOTTOM_BUTTON_GAP = 6;
     private static final int NAME_ROW_HEIGHT = 18;
+    /** 输入框右侧的锁定按钮：宽度取中栏 1/3，与输入框的间隙同下方按钮组 */
+    private static final int LOCK_BUTTON_WIDTH = COLUMN_WIDTH / 3;
+    private static final int NAME_BOX_WIDTH = COLUMN_WIDTH - BOTTOM_BUTTON_GAP - LOCK_BUTTON_WIDTH;
     /** 成员面板 / 输入框 / 预览框之间的竖向间距 */
     private static final int STACK_GAP = 4;
     private static final int MEMBER_COUNT_HEIGHT = 12;
@@ -142,26 +148,40 @@ public class ComboEditorScreen extends Screen {
         done.setPosition(columnLeft[2] + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
 
         // 组合名输入框：EditBox 无边框时文字绘于控件原点（无内边距、无垂直居中），
-        // 因此把控件本体挪到名称行文字应有的位置（水平内边距 4、垂直居中）
+        // 因此把控件本体挪到名称行文字应有的位置（水平内边距 6、垂直居中）
         nameBox = new EditBox(font, columnLeft[1] + 6, inputY + 5,
-                COLUMN_WIDTH - 12, 13, Component.empty());
+                NAME_BOX_WIDTH - 12, 13, Component.empty());
         nameBox.setBordered(false);
         nameBox.setMaxLength(48);
         nameBox.setTextColor(0xFFFFFF);
         nameBox.setTextColorUneditable(0x8A9098);
         nameBox.setResponder(this::onNameChanged);
 
+        // 右侧 1/3：编辑器预览锁定（独立配置项，不影响轮盘预览）
+        SimpleToggle previewLock = new SimpleToggle(
+                columnLeft[1] + NAME_BOX_WIDTH + BOTTOM_BUTTON_GAP, inputY, LOCK_BUTTON_WIDTH,
+                Component.translatable("ds_quickemotes.editor.lock_preview"),
+                QuickEmotesConfig.EDITOR_PREVIEW_LOCK.get(),
+                checked -> {
+                    QuickEmotesConfig.EDITOR_PREVIEW_LOCK.set(checked);
+                    QuickEmotesConfig.SPEC.save();
+                });
+        previewLock.setTooltip(Tooltip.create(
+                Component.translatable("ds_quickemotes.editor.lock_preview_tooltip")));
+
         addRenderableWidget(create);
         addRenderableWidget(deleteButton);
         addRenderableWidget(cancel);
         addRenderableWidget(done);
         addRenderableWidget(nameBox);
+        addRenderableWidget(previewLock);
 
         hudWidgets.clear();
         hudWidgets.add(create);
         hudWidgets.add(deleteButton);
         hudWidgets.add(cancel);
         hudWidgets.add(done);
+        hudWidgets.add(previewLock);
 
         rebuildRows();
     }
@@ -405,6 +425,7 @@ public class ComboEditorScreen extends Screen {
 
         // 开放式预览：先画龙（DragonPreview 内部做深度清理），之后再画的 UI 全部覆盖在模型之上
         renderPreview(graphics, minecraft.player, partialTick, openAlpha);
+        List<DragonEmote> previousPreview = previewTarget;
         previewTarget = List.of();
 
         for (FadingWidget widget : hudWidgets) {
@@ -421,6 +442,11 @@ public class ComboEditorScreen extends Screen {
         drawComboList(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawMembers(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawLibrary(graphics, mouseX, mouseY, partialTick, openAlpha);
+
+        // 编辑器预览锁定：没有悬停行时沿用上一帧的目标；关闭时回到站桩
+        if (previewTarget.isEmpty() && QuickEmotesConfig.EDITOR_PREVIEW_LOCK.get()) {
+            previewTarget = previousPreview;
+        }
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -488,8 +514,8 @@ public class ComboEditorScreen extends Screen {
         }
 
         if (selected >= 0 && selected < combos.size()) {
-            // 输入框与中栏等宽
-            WheelStyle.panel(graphics, columnLeft[1], inputY, columnLeft[1] + COLUMN_WIDTH, inputBottom, fill, border);
+            // 输入框占中栏左侧 2/3，右侧 1/3 是锁定按钮
+            WheelStyle.panel(graphics, columnLeft[1], inputY, columnLeft[1] + NAME_BOX_WIDTH, inputBottom, fill, border);
         }
         // 预览龙为开放式：不画边框、不裁剪，UI 在其后绘制覆盖模型
     }

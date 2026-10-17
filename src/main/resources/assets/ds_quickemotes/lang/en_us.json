@@ -22,6 +22,10 @@
   "ds_quickemotes.configuration.wheel.pageSize.tooltip": "Emotes per page (1–9), excluding the fixed \"Cancel all emotes\" sector",
   "ds_quickemotes.configuration.wheel.labelStyle.tooltip": "Radial = labels along sectors; Floating = horizontal labels outside the wheel",
   "ds_quickemotes.configuration.wheel.previewLock.tooltip": "Keep the last previewed emote after the cursor leaves the wheel; hover \"Cancel all emotes\" to reset to the idle stance",
+  "ds_quickemotes.configuration.editor": "Combo editor",
+  "ds_quickemotes.configuration.editor.button": "Combo Editor",
+  "ds_quickemotes.configuration.editor.previewLock": "Editor preview lock",
+  "ds_quickemotes.configuration.editor.previewLock.tooltip": "Keep the last preview in the editor after the cursor leaves an emote/combo (independent from the wheel's preview lock)",
 
   "ds_quickemotes.combo.default_name": "Custom Combo",
 
@@ -45,6 +49,8 @@
   "ds_quickemotes.editor.delete": "Delete",
   "ds_quickemotes.editor.done": "Done",
   "ds_quickemotes.editor.cancel": "Cancel",
+  "ds_quickemotes.editor.lock_preview": "Lock",
+  "ds_quickemotes.editor.lock_preview_tooltip": "Keep the last preview after the cursor leaves an emote/combo (independent from the wheel's preview lock)",
   "ds_quickemotes.editor.empty_list": "No combos yet — click \"New\"",
   "ds_quickemotes.editor.select_hint": "Select a combo on the left",
   "ds_quickemotes.editor.member_count": "Members %s/%s",
