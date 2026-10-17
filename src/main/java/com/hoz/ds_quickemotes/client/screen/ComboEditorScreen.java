@@ -3,6 +3,7 @@ package com.hoz.ds_quickemotes.client.screen;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEmote;
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
+import com.hoz.ds_quickemotes.client.preview.DragonPreview;
 import com.hoz.ds_quickemotes.client.util.EmoteAttributeLines;
 import com.hoz.ds_quickemotes.client.widget.FadingWidget;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
@@ -53,7 +54,11 @@ public class ComboEditorScreen extends Screen {
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
     private final List<SimpleRow> libraryRows = new ArrayList<>();
+    /** 与 libraryRows 同序：悬停行对应的表情 */
+    private final List<DragonEmote> libraryEmotes = new ArrayList<>();
     private final List<FadingWidget> hudWidgets = new ArrayList<>();
+    /** 预览目标（下一帧生效；悬停组合/表情时更新，移出为站桩） */
+    private List<DragonEmote> previewTarget = List.of();
     private SimpleButton deleteButton;
     private EditBox nameBox;
     private boolean syncingName;
@@ -244,6 +249,7 @@ public class ComboEditorScreen extends Screen {
         // 中：成员行（点击整行 = 移回右栏，悬停显示 → 箭头）；右：表情库行（驱赶式：已加入项隐藏）
         memberRows.clear();
         libraryRows.clear();
+        libraryEmotes.clear();
 
         if (selected >= 0 && selected < combos.size()) {
             EmoteCombo combo = combos.get(selected);
@@ -286,6 +292,7 @@ public class ComboEditorScreen extends Screen {
                     row.setHoverLines(attributeLines(emote));
                 }
                 libraryRows.add(row);
+                libraryEmotes.add(emote);
             }
         }
 
@@ -364,6 +371,10 @@ public class ComboEditorScreen extends Screen {
         // 程序化暗色底：世界隐约可见，与轮盘的简约风格一致
         graphics.fill(0, 0, width, height, 0xD0090A0E);
 
+        // 预览龙：用上一帧的悬停目标（本帧绘制列表时更新，供下一帧使用）；先画 → 位于 UI 背后
+        renderPreview(graphics, minecraft.player, partialTick, openAlpha);
+        previewTarget = List.of();
+
         for (FadingWidget widget : hudWidgets) {
             widget.setAlpha(openAlpha);
         }
@@ -391,6 +402,38 @@ public class ComboEditorScreen extends Screen {
         if (tooltipHint != null) {
             graphics.renderTooltip(font, tooltipHint, Optional.empty(), mouseX, mouseY);
         }
+    }
+
+    /** 重命名框下方的预览龙（复用轮盘的 DragonPreview；空间不足时自动隐藏） */
+    private void renderPreview(final GuiGraphics graphics, final Player player,
+                               final float partialTick, final float openAlpha) {
+        if (player == null) {
+            return;
+        }
+
+        int top = bottomY + 18 + 10;
+        int bottom = height - 10;
+        int areaHeight = bottom - top;
+        if (areaHeight < 60) {
+            return;
+        }
+
+        // 与轮盘预览同款缩放策略：按可用高度收敛，开屏时轻微放大过渡
+        float scale = Mth.clamp(areaHeight / 3.2f, 18f, 45f) * (0.9f + 0.1f * openAlpha);
+        DragonPreview.setTarget(player, previewTarget);
+        DragonPreview.render(graphics, player, partialTick, width / 2, bottom - 4, scale);
+    }
+
+    /** 组合 → 预览用的表情列表（跳过当前 body 已不存在的成员） */
+    private List<DragonEmote> emotesOfCombo(final EmoteCombo combo) {
+        List<DragonEmote> emotes = new ArrayList<>(combo.emoteKeys().size());
+        for (String key : combo.emoteKeys()) {
+            DragonEmote emote = DSEmoteBridge.findEmote(bodyEmotes, key);
+            if (emote != null) {
+                emotes.add(emote);
+            }
+        }
+        return emotes;
     }
 
     private void drawPanels(final GuiGraphics graphics, final float openAlpha) {
@@ -434,11 +477,15 @@ public class ComboEditorScreen extends Screen {
         boolean inside = overColumn(0, mouseX, mouseY);
         int rowY = top - (int) scroll;
         graphics.enableScissor(columnLeft[0] + 1, top, columnLeft[0] + COLUMN_WIDTH - 1, bottom);
-        for (SimpleRow row : comboRows) {
+        for (int i = 0; i < comboRows.size(); i++) {
+            SimpleRow row = comboRows.get(i);
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
             row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
+            if (inside && row.isHovered()) {
+                previewTarget = emotesOfCombo(combos.get(i));
+            }
             rowY += ROW_HEIGHT;
         }
         graphics.disableScissor();
@@ -472,13 +519,18 @@ public class ComboEditorScreen extends Screen {
         boolean inside = overColumn(1, mouseX, mouseY);
         graphics.enableScissor(columnLeft[1] + 1, contentTop(), columnLeft[1] + COLUMN_WIDTH - 1, contentBottom());
         int rowY = y;
-        for (SimpleRow row : memberRows) {
+        for (int i = 0; i < memberRows.size(); i++) {
+            SimpleRow row = memberRows.get(i);
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
             row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
-            if (inside && row.isHovered() && row.getHoverHint() != null) {
-                tooltipHint = row.getHoverHint();
+            if (inside && row.isHovered()) {
+                if (row.getHoverHint() != null) {
+                    tooltipHint = row.getHoverHint();
+                }
+                DragonEmote emote = DSEmoteBridge.findEmote(bodyEmotes, combo.emoteKeys().get(i));
+                previewTarget = emote != null ? List.of(emote) : List.of();
             }
             rowY += ROW_HEIGHT;
         }
@@ -508,13 +560,17 @@ public class ComboEditorScreen extends Screen {
         boolean inside = overColumn(2, mouseX, mouseY);
         graphics.enableScissor(columnLeft[2] + 1, top, columnLeft[2] + COLUMN_WIDTH - 1, bottom);
         int rowY = top - (int) libraryScroll;
-        for (SimpleRow row : libraryRows) {
+        for (int i = 0; i < libraryRows.size(); i++) {
+            SimpleRow row = libraryRows.get(i);
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
             row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
-            if (inside && row.isHovered() && row.getHoverHint() != null) {
-                tooltipHint = row.getHoverHint();
+            if (inside && row.isHovered()) {
+                if (row.getHoverHint() != null) {
+                    tooltipHint = row.getHoverHint();
+                }
+                previewTarget = List.of(libraryEmotes.get(i));
             }
             rowY += ROW_HEIGHT;
         }

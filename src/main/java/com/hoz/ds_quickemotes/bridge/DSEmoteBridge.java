@@ -17,6 +17,7 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -99,6 +100,23 @@ public final class DSEmoteBridge {
     public static boolean isPlaying(final Player player, final DragonEmote emote) {
         DragonEntity dragon = dragonOf(player);
         return dragon != null && dragon.isPlayingEmote(emote);
+    }
+
+    /** 当前正在播放的表情（按 DS 的 4 个槽位顺序，跳过空槽） */
+    public static List<DragonEmote> activeEmotes(final Player player) {
+        DragonEntity dragon = dragonOf(player);
+        if (dragon == null) {
+            return List.of();
+        }
+
+        DragonEmote[] slots = dragon.getCurrentlyPlayingEmotes();
+        List<DragonEmote> active = new ArrayList<>(slots.length);
+        for (DragonEmote emote : slots) {
+            if (emote != null) {
+                active.add(emote);
+            }
+        }
+        return active;
     }
 
     /** 启动组内未在播的表情（已在播的保持不变）。本地生效 + 广播包 */

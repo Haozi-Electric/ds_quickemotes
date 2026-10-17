@@ -54,6 +54,8 @@ public class EmoteWheelScreen extends Screen {
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
+    /** 完整轮盘：把当前正在使用的表情存为新组合（快捷轮盘没有此按钮） */
+    private SimpleButton saveComboButton;
     /** 工具区（两行控件）的实际顶部位置（窗口过矮时会上提，页码据此避让） */
     private int toolsTop;
 
@@ -177,8 +179,13 @@ public class EmoteWheelScreen extends Screen {
         rowX += styleButton.getWidth() + gap;
         previewLock.setPosition(rowX, rowY);
 
-        // 第二行：编辑按钮宽度 = 第一行总宽，四元素构成等空隙矩形
-        SimpleButton editCombos = new SimpleButton(width / 2 - rowWidth / 2, rowY + itemHeight + gap, rowWidth, itemHeight,
+        // 第二行：完整轮盘把编辑按钮对半切开，右半是「存为组合」；快捷轮盘保持整条
+        boolean splitEdit = mode == WheelMode.FULL;
+        int saveGap = 6;
+        int editWidth = splitEdit ? (rowWidth - saveGap) / 2 : rowWidth;
+        int secondRowX = width / 2 - rowWidth / 2;
+        int secondRowY = rowY + itemHeight + gap;
+        SimpleButton editCombos = new SimpleButton(secondRowX, secondRowY, editWidth, itemHeight,
                 Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen()));
 
         addRenderableWidget(info);
@@ -192,6 +199,54 @@ public class EmoteWheelScreen extends Screen {
         hudWidgets.add(styleButton);
         hudWidgets.add(previewLock);
         hudWidgets.add(editCombos);
+
+        saveComboButton = null;
+        if (splitEdit) {
+            saveComboButton = new SimpleButton(secondRowX + editWidth + saveGap, secondRowY,
+                    rowWidth - editWidth - saveGap, itemHeight,
+                    Component.translatable("ds_quickemotes.wheel.save_combo"), this::saveActiveAsCombo);
+            saveComboButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.translatable("ds_quickemotes.wheel.save_combo_tooltip")));
+            addRenderableWidget(saveComboButton);
+            hudWidgets.add(saveComboButton);
+        }
+    }
+
+    /**
+     * 把当前正在使用的表情存为一个新组合。已有内容相同的组合时不再重复创建，
+     * 只把那个组合标记为本次激活（快捷轮盘的指示灯据此亮起）。
+     */
+    private void saveActiveAsCombo() {
+        Player player = minecraft.player;
+        if (player == null) {
+            return;
+        }
+
+        List<DragonEmote> active = DSEmoteBridge.activeEmotes(player);
+        if (active.isEmpty()) {
+            return;
+        }
+        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        if (speciesId == null) {
+            return;
+        }
+
+        List<String> keys = active.stream().map(DragonEmote::key).distinct().toList();
+        String fingerprint = ComboActivation.keyOf(new EmoteCombo("", keys));
+        List<EmoteCombo> existing = EmoteComboStore.getCombos(speciesId);
+        for (EmoteCombo combo : existing) {
+            if (ComboActivation.keyOf(combo).equals(fingerprint)) {
+                ComboActivation.activate(fingerprint);
+                return;
+            }
+        }
+
+        // 与编辑器的新建组合同一规则：名字留空，单成员时自动显示表情名
+        List<EmoteCombo> combos = new ArrayList<>(existing);
+        combos.add(new EmoteCombo("", keys));
+        EmoteComboStore.setCombos(speciesId, combos);
+        EmoteComboStore.save(speciesId);
+        ComboActivation.activate(fingerprint);
     }
 
     /** 直接在配置里切换文字排布方式（与配置界面同一数据源），并立即持久化 */
@@ -431,6 +486,10 @@ public class EmoteWheelScreen extends Screen {
         }
 
         Player player = minecraft.player;
+        // 没有正在使用的表情时，「存为组合」置灰（完整轮盘才有此按钮）
+        if (saveComboButton != null) {
+            saveComboButton.active = player != null && !DSEmoteBridge.activeEmotes(player).isEmpty();
+        }
         int centerX = width / 2;
         int centerY = height / 2;
         WheelLayout layout = currentLayout();
