@@ -477,12 +477,12 @@ public class ComboEditorScreen extends Screen {
         DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
     }
 
-    /** 组合 → 预览用的表情列表（跳过当前 body 已不存在的成员） */
+    /** 组合 → 预览用的表情列表（跳过失效/重复项，顺序与轮盘实际应用一致：组合成员自上而下） */
     private List<DragonEmote> emotesOfCombo(final EmoteCombo combo) {
         List<DragonEmote> emotes = new ArrayList<>(combo.emoteKeys().size());
         for (String key : combo.emoteKeys()) {
             DragonEmote emote = DSEmoteBridge.findEmote(bodyEmotes, key);
-            if (emote != null) {
+            if (emote != null && !emotes.contains(emote)) {
                 emotes.add(emote);
             }
         }

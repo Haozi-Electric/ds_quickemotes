@@ -50,7 +50,7 @@
   "ds_quickemotes.editor.done": "Done",
   "ds_quickemotes.editor.cancel": "Cancel",
   "ds_quickemotes.editor.lock_preview": "Lock",
-  "ds_quickemotes.editor.lock_preview_tooltip": "Keep the last preview after the cursor leaves an emote/combo (independent from the wheel's preview lock)",
+  "ds_quickemotes.editor.lock_preview_tooltip": "Keep the preview active after the mouse is moved away",
   "ds_quickemotes.editor.empty_list": "No combos yet — click \"New\"",
   "ds_quickemotes.editor.select_hint": "Select a combo on the left",
   "ds_quickemotes.editor.member_count": "Members %s/%s",

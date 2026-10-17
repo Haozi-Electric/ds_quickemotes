@@ -95,7 +95,7 @@ public final class DragonPreview {
         panY = 0;
     }
 
-    /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按内容去重 + 一次性动画自动重播 */
+    /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按内容去重 */
     public static void setTarget(final Player player, final List<DragonEmote> realEmotes) {
         ensure(player);
 
@@ -104,7 +104,7 @@ public final class DragonPreview {
         }
 
         // 站桩 = 标准 idle 表情；悬停目标自身含非 blend 时由它摆姿势（DS 互斥规则下两者不能共存），
-        // 目标全为 blend 时叠加在站桩上（与轮盘真实应用语义一致）
+        // 目标全为 blend 时叠加在站桩上（与轮盘真实应用语义一致）。
         boolean hasNonBlend = false;
         for (DragonEmote emote : realEmotes) {
             if (!emote.blend()) {
@@ -113,8 +113,10 @@ public final class DragonPreview {
             }
         }
 
+        // DS 只有 4 个表情槽：目标本身已占满时再塞 idle 会成为第 5 个，被 beginPlayingEmote
+        // 直接丢弃，预览就与实际应用不一致（且丢的是中栏最下面那个成员）。
         List<DragonEmote> desired = new ArrayList<>(realEmotes.size() + 1);
-        if (!hasNonBlend) {
+        if (!hasNonBlend && realEmotes.size() < EMOTE_SLOTS) {
             desired.add(IDLE_EMOTE);
         }
         for (DragonEmote emote : realEmotes) {

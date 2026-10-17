@@ -50,7 +50,7 @@ public final class WheelRenderer {
     private static final float TEXT_MIN_SCALE = 0.4f;
     private static final float TEXT_MAX_SCALE = 1.5f;
     /** 达到该缩放即视为「够读」，不再尝试更多行 */
-    private static final float TEXT_COMFORT_SCALE = 0.9f;
+    private static final float TEXT_COMFORT_SCALE = 1.0f;
     private static final int TEXT_MAX_LINES = 3;
     /** 断行拆进词中间时的代价（让拆行优先落在词与词之间） */
     private static final double TEXT_BREAK_PENALTY = 8;
