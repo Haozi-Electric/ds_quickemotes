@@ -37,6 +37,14 @@ public class ComboEditorScreen extends Screen {
     private static final int MAX_MEMBERS = 4;
     private static final int BOTTOM_BUTTON_WIDTH = 72;
     private static final int BOTTOM_BUTTON_GAP = 6;
+    private static final int NAME_ROW_HEIGHT = 18;
+    /** 名称框与预览框、预览框与成员计数之间的间距 */
+    private static final int PREVIEW_GAP = 4;
+    private static final int MEMBER_COUNT_HEIGHT = 12;
+    private static final int PREVIEW_MIN_HEIGHT = 58;
+    /** 中栏预留（含预览框最小高度之外的全部固定行高）；预览高 = 中栏总高 - 该值 */
+    private static final int MEMBER_LAYOUT_BASE = HEADER_HEIGHT + 2 + NAME_ROW_HEIGHT + PREVIEW_GAP
+            + PREVIEW_GAP + MEMBER_COUNT_HEIGHT + MAX_MEMBERS * ROW_HEIGHT + PANEL_PADDING;
 
     private final long openedAt = Util.getMillis();
     private long lastFrameMs;
@@ -50,6 +58,13 @@ public class ComboEditorScreen extends Screen {
     private int panelTop;
     private int panelBottom;
     private int bottomY;
+    /** 中栏内部纵向布局：名称行 → 预览框 → 成员计数 → 4 行成员 */
+    private int nameY;
+    private int previewTop;
+    private int previewBottom;
+    private int memberCountY;
+    private int memberRowsTop;
+    private boolean previewVisible;
 
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
@@ -99,6 +114,23 @@ public class ComboEditorScreen extends Screen {
         // 窗口过矮时底栏上提，保证按钮始终可点
         bottomY = Math.max(panelTop + 20, Math.min(panelBottom + 14, height - 22));
 
+        // 中栏：名称框上移，名称下方先放预览框，再排成员计数 + 4 行成员。
+        // 预览高度吃掉中栏的剩余空间；窗口过矮时隐藏预览，成员仍完整显示。
+        DragonPreview.resetPan();
+        nameY = panelTop + HEADER_HEIGHT + 2;
+        int previewHeight = (panelBottom - panelTop) - MEMBER_LAYOUT_BASE;
+        previewVisible = previewHeight >= PREVIEW_MIN_HEIGHT;
+        if (previewVisible) {
+            previewTop = nameY + NAME_ROW_HEIGHT + PREVIEW_GAP;
+            previewBottom = previewTop + previewHeight;
+            memberCountY = previewBottom + PREVIEW_GAP;
+        } else {
+            previewTop = 0;
+            previewBottom = 0;
+            memberCountY = nameY + NAME_ROW_HEIGHT + PANEL_PADDING;
+        }
+        memberRowsTop = memberCountY + MEMBER_COUNT_HEIGHT;
+
         SimpleButton create = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.new"), this::createCombo);
         create.setPosition(columnLeft[0], bottomY);
@@ -113,8 +145,9 @@ public class ComboEditorScreen extends Screen {
         done.setPosition(columnLeft[2] + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
 
         // 组合名输入框：EditBox 无边框时文字绘于控件原点（无内边距、无垂直居中），
-        // 因此把控件本体挪到面板内文字应有的位置（内边距 6、垂直居中）
-        nameBox = new EditBox(font, columnLeft[1] + 6, bottomY + 5, COLUMN_WIDTH - 12, 13, Component.empty());
+        // 因此把控件本体挪到名称行文字应有的位置（水平内边距 4、垂直居中）
+        nameBox = new EditBox(font, columnLeft[1] + PANEL_PADDING + 4, nameY + 5,
+                COLUMN_WIDTH - PANEL_PADDING * 2 - 8, 13, Component.empty());
         nameBox.setBordered(false);
         nameBox.setMaxLength(48);
         nameBox.setTextColor(0xFFFFFF);
@@ -371,10 +404,6 @@ public class ComboEditorScreen extends Screen {
         // 程序化暗色底：世界隐约可见，与轮盘的简约风格一致
         graphics.fill(0, 0, width, height, 0xD0090A0E);
 
-        // 预览龙：用上一帧的悬停目标（本帧绘制列表时更新，供下一帧使用）；先画 → 位于 UI 背后
-        renderPreview(graphics, minecraft.player, partialTick, openAlpha);
-        previewTarget = List.of();
-
         for (FadingWidget widget : hudWidgets) {
             widget.setAlpha(openAlpha);
         }
@@ -386,13 +415,20 @@ public class ComboEditorScreen extends Screen {
 
         tooltipHint = null;
         drawPanels(graphics, openAlpha);
+
+        // 预览龙：用上一帧的悬停目标（本帧绘制列表时更新，供下一帧使用）；裁剪在中栏预览框内
+        renderPreview(graphics, minecraft.player, partialTick, openAlpha);
+        previewTarget = List.of();
+
         drawComboList(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawMembers(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawLibrary(graphics, mouseX, mouseY, partialTick, openAlpha);
 
         // 名字输入框底板（EditBox 无边框，文字由 widget 渲染层绘制）
         if (selected >= 0 && selected < combos.size() && openAlpha > 0.004f) {
-            WheelStyle.panel(graphics, columnLeft[1], bottomY, columnLeft[1] + COLUMN_WIDTH, bottomY + 18,
+            int nameLeft = columnLeft[1] + PANEL_PADDING;
+            int nameRight = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING;
+            WheelStyle.panel(graphics, nameLeft, nameY, nameRight, nameY + NAME_ROW_HEIGHT,
                     WheelAnim.mulAlpha(WheelStyle.FILL, openAlpha), WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
         }
 
@@ -404,24 +440,29 @@ public class ComboEditorScreen extends Screen {
         }
     }
 
-    /** 重命名框下方的预览龙（复用轮盘的 DragonPreview；空间不足时自动隐藏） */
+    /** 中栏名称框下方预览框内的龙（复用轮盘的 DragonPreview；空间不足时整块隐藏） */
     private void renderPreview(final GuiGraphics graphics, final Player player,
                                final float partialTick, final float openAlpha) {
-        if (player == null) {
+        if (player == null || !previewVisible) {
             return;
         }
 
-        int top = bottomY + 18 + 10;
-        int bottom = height - 10;
+        int left = columnLeft[1] + PANEL_PADDING + 1;
+        int right = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING - 1;
+        int top = previewTop + 1;
+        int bottom = previewBottom - 1;
         int areaHeight = bottom - top;
-        if (areaHeight < 60) {
+        if (areaHeight < 20) {
             return;
         }
 
         // 与轮盘预览同款缩放策略：按可用高度收敛，开屏时轻微放大过渡
-        float scale = Mth.clamp(areaHeight / 3.2f, 18f, 45f) * (0.9f + 0.1f * openAlpha);
+        float scale = Mth.clamp(areaHeight / 3.4f, 16f, 40f) * (0.9f + 0.1f * openAlpha);
+        int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
         DragonPreview.setTarget(player, previewTarget);
-        DragonPreview.render(graphics, player, partialTick, width / 2, bottom - 4, scale);
+        graphics.enableScissor(left, top, right, bottom);
+        DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
+        graphics.disableScissor();
     }
 
     /** 组合 → 预览用的表情列表（跳过当前 body 已不存在的成员） */
@@ -456,6 +497,12 @@ public class ComboEditorScreen extends Screen {
             graphics.drawString(font, headers[i], left + PANEL_PADDING, panelTop + 5, headerColor, false);
             graphics.fill(left + PANEL_PADDING, panelTop + HEADER_HEIGHT, right - PANEL_PADDING, panelTop + HEADER_HEIGHT + 1,
                     WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha * 0.6f));
+        }
+
+        // 中栏预览框：名称行与成员区之间的矩形空缺
+        if (previewVisible) {
+            WheelStyle.panel(graphics, columnLeft[1] + PANEL_PADDING, previewTop,
+                    columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING, previewBottom, fill, border);
         }
     }
 
@@ -497,28 +544,29 @@ public class ComboEditorScreen extends Screen {
             return;
         }
         int left = columnLeft[1] + PANEL_PADDING;
-        int y = contentTop() + 1;
         int dim = WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha);
 
         if (selected < 0 || selected >= combos.size()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.select_hint"), left, y, dim, false);
+            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.select_hint"),
+                    left, memberRowsTop, dim, false);
             return;
         }
 
         EmoteCombo combo = combos.get(selected);
         graphics.drawString(font, Component.translatable("ds_quickemotes.editor.member_count",
                         combo.emoteKeys().size(), MAX_MEMBERS),
-                left, y, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
-        y += 15;
+                left, memberCountY, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
 
         if (memberRows.isEmpty()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.empty_members"), left, y, dim, false);
+            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.empty_members"),
+                    left, memberRowsTop, dim, false);
             return;
         }
 
         boolean inside = overColumn(1, mouseX, mouseY);
-        graphics.enableScissor(columnLeft[1] + 1, contentTop(), columnLeft[1] + COLUMN_WIDTH - 1, contentBottom());
-        int rowY = y;
+        graphics.enableScissor(columnLeft[1] + 1, memberRowsTop,
+                columnLeft[1] + COLUMN_WIDTH - 1, panelBottom - PANEL_PADDING);
+        int rowY = memberRowsTop;
         for (int i = 0; i < memberRows.size(); i++) {
             SimpleRow row = memberRows.get(i);
             row.setX(left);

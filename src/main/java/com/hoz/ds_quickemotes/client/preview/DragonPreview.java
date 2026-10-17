@@ -89,6 +89,12 @@ public final class DragonPreview {
         panY = Mth.clamp(panY + deltaY, -maxY, maxY);
     }
 
+    /** 编辑器预览框较小：进入编辑器时把平移归零，避免继承轮盘拖拽造成模型偏出框 */
+    public static void resetPan() {
+        panX = 0;
+        panY = 0;
+    }
+
     /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按内容去重 + 一次性动画自动重播 */
     public static void setTarget(final Player player, final List<DragonEmote> realEmotes) {
         ensure(player);
