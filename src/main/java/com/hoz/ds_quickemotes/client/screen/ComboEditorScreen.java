@@ -39,8 +39,6 @@ public class ComboEditorScreen extends Screen {
     private static final int BOTTOM_BUTTON_WIDTH = 72;
     private static final int BOTTOM_BUTTON_GAP = 6;
 
-    /** 返回目标：null = 回到游戏（轮盘入口）；配置界面入口传入配置屏 */
-    private final Screen parent;
     private final long openedAt = Util.getMillis();
     private long lastFrameMs;
 
@@ -71,12 +69,7 @@ public class ComboEditorScreen extends Screen {
     private float libraryScroll;
 
     public ComboEditorScreen() {
-        this(null);
-    }
-
-    public ComboEditorScreen(final Screen parent) {
         super(Component.translatable("ds_quickemotes.editor.title"));
-        this.parent = parent;
     }
 
     @Override
@@ -148,7 +141,7 @@ public class ComboEditorScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        minecraft.setScreen(null);
     }
 
     // ------------------------------------------------------------ 数据（即时保存）

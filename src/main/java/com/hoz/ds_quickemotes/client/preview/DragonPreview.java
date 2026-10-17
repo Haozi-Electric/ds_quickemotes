@@ -49,7 +49,8 @@ public final class DragonPreview {
      * 附属模型只在编辑器的这条路径上保证是标准站桩；标准控制器栈会因姿态拟合等判定在部分模型上
      * 选到别的动画（如 canPoseFit(STANDING) 失败走 SNEAK），不能作为预览的站桩来源。
      */
-    private static final DragonEmote IDLE_EMOTE = new DragonEmote("idle", null, DragonEmote.DEFAULT_SPEED,
+    // translationOverride 必须是 Optional（DS 的 SyncEmote 编码对 null 会直接 NPE）
+    private static final DragonEmote IDLE_EMOTE = new DragonEmote("idle", Optional.empty(), DragonEmote.DEFAULT_SPEED,
             DragonEmote.NO_DURATION, true, false, false, false, false, false, Optional.empty());
 
     /** DS DragonEntity.MAX_EMOTES = 4（私有常量）；表情控制器名为 "emote_" + slot */
