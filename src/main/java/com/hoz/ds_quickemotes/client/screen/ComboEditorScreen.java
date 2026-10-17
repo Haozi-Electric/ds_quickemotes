@@ -73,6 +73,9 @@ public class ComboEditorScreen extends Screen {
     private final List<FadingWidget> hudWidgets = new ArrayList<>();
     /** 预览目标（下一帧生效；悬停组合/表情时更新，移出为站桩） */
     private List<DragonEmote> previewTarget = List.of();
+    /** 预览区拖拽：左键旋转、右键平移（与轮盘同款） */
+    private boolean draggingRotate;
+    private boolean draggingPan;
     private SimpleButton deleteButton;
     private EditBox nameBox;
     private boolean syncingName;
@@ -138,8 +141,8 @@ public class ComboEditorScreen extends Screen {
 
         // 组合名输入框：EditBox 无边框时文字绘于控件原点（无内边距、无垂直居中），
         // 因此把控件本体挪到名称行文字应有的位置（水平内边距 4、垂直居中）
-        nameBox = new EditBox(font, columnLeft[1] + PANEL_PADDING + 4, inputY + 5,
-                COLUMN_WIDTH - PANEL_PADDING * 2 - 8, 13, Component.empty());
+        nameBox = new EditBox(font, columnLeft[1] + 6, inputY + 5,
+                COLUMN_WIDTH - 12, 13, Component.empty());
         nameBox.setBordered(false);
         nameBox.setMaxLength(48);
         nameBox.setTextColor(0xFFFFFF);
@@ -398,6 +401,10 @@ public class ComboEditorScreen extends Screen {
         // 程序化暗色底：世界隐约可见，与轮盘的简约风格一致
         graphics.fill(0, 0, width, height, 0xD0090A0E);
 
+        // 开放式预览：先画龙（DragonPreview 内部做深度清理），之后再画的 UI 全部覆盖在模型之上
+        renderPreview(graphics, minecraft.player, partialTick, openAlpha);
+        previewTarget = List.of();
+
         for (FadingWidget widget : hudWidgets) {
             widget.setAlpha(openAlpha);
         }
@@ -409,11 +416,6 @@ public class ComboEditorScreen extends Screen {
 
         tooltipHint = null;
         drawPanels(graphics, openAlpha);
-
-        // 预览龙：用上一帧的悬停目标（本帧绘制列表时更新，供下一帧使用）；裁剪在中栏预览框内
-        renderPreview(graphics, minecraft.player, partialTick, openAlpha);
-        previewTarget = List.of();
-
         drawComboList(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawMembers(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawLibrary(graphics, mouseX, mouseY, partialTick, openAlpha);
@@ -433,22 +435,18 @@ public class ComboEditorScreen extends Screen {
             return;
         }
 
-        int left = columnLeft[1] + PANEL_PADDING + 1;
-        int right = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING - 1;
-        int top = dragonTop + 1;
-        int bottom = dragonBottom - 1;
+        int top = dragonTop;
+        int bottom = dragonBottom;
         int areaHeight = bottom - top;
         if (areaHeight < 20) {
             return;
         }
 
-        // 与轮盘预览同款缩放策略：按可用高度收敛，开屏时轻微放大过渡
+        // 与轮盘预览同款：开放式绘制，不裁剪；按可用高度收敛缩放
         float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * (0.9f + 0.1f * openAlpha);
         int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
         DragonPreview.setTarget(player, previewTarget);
-        graphics.enableScissor(left, top, right, bottom);
         DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
-        graphics.disableScissor();
     }
 
     /** 组合 → 预览用的表情列表（跳过当前 body 已不存在的成员） */
@@ -487,14 +485,11 @@ public class ComboEditorScreen extends Screen {
                     WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha * 0.6f));
         }
 
-        int innerLeft = columnLeft[1] + PANEL_PADDING;
-        int innerRight = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING;
         if (selected >= 0 && selected < combos.size()) {
-            WheelStyle.panel(graphics, innerLeft, inputY, innerRight, inputBottom, fill, border);
+            // 输入框与中栏等宽
+            WheelStyle.panel(graphics, columnLeft[1], inputY, columnLeft[1] + COLUMN_WIDTH, inputBottom, fill, border);
         }
-        if (dragonBottom - dragonTop >= 4) {
-            WheelStyle.panel(graphics, innerLeft, dragonTop, innerRight, dragonBottom, fill, border);
-        }
+        // 预览龙为开放式：不画边框、不裁剪，UI 在其后绘制覆盖模型
     }
 
     private void drawComboList(final GuiGraphics graphics, final int mouseX, final int mouseY,
@@ -631,6 +626,19 @@ public class ComboEditorScreen extends Screen {
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
+
+        // 预览区内：左键开始旋转、右键开始平移（与轮盘同款）
+        if (previewVisible
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && inPreviewArea(mouseX, mouseY)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                draggingRotate = true;
+            } else {
+                draggingPan = true;
+            }
+            return true;
+        }
+
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             // 点击会触发 rebuildRows 重建列表，命中后必须立即返回，避免并发修改
             if (overColumn(0, mouseX, mouseY)) {
@@ -654,6 +662,40 @@ public class ComboEditorScreen extends Screen {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(final double mouseX, final double mouseY, final int button, final double dragX, final double dragY) {
+        if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            // 预览区内左键拖拽 = 旋转（与轮盘相同灵敏度）
+            DragonPreview.addRotation((float) (-dragX / 5.0), (float) (-dragY / 5.0));
+            return true;
+        }
+        if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            // 预览区内右键拖拽 = 平移（限制在预览区范围内）
+            DragonPreview.addPan(dragX, dragY,
+                    COLUMN_WIDTH / 2.0, (dragonBottom - dragonTop) / 2.0);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(final double mouseX, final double mouseY, final int button) {
+        if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            draggingRotate = false;
+            return true;
+        }
+        if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            draggingPan = false;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    private boolean inPreviewArea(final double mouseX, final double mouseY) {
+        return mouseX >= columnLeft[1] && mouseX < columnLeft[1] + COLUMN_WIDTH
+                && mouseY >= dragonTop && mouseY < dragonBottom;
     }
 
     @Override

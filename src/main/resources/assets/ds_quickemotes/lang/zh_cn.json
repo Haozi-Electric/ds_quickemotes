@@ -51,8 +51,8 @@
   "ds_quickemotes.editor.empty_members": "组合为空",
   "ds_quickemotes.editor.no_body": "当前身体没有可用表情",
   "ds_quickemotes.editor.invalid_member": "失效项，点击移除",
-  "ds_quickemotes.editor.reason_full": "已达 %s 个成员上限（DS 槽位）",
-  "ds_quickemotes.editor.reason_nonblend": "组合内已有非 blend 表情（DS 互斥）",
+  "ds_quickemotes.editor.reason_full": "已达 %s 个成员上限",
+  "ds_quickemotes.editor.reason_nonblend": "组合内已有不可叠加表情",
   "ds_quickemotes.attr.combo_empty": "组合为空",
 
   "ds_quickemotes.attr.loops": "循环：%s",
