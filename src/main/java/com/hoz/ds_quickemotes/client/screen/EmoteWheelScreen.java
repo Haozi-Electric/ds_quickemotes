@@ -42,10 +42,10 @@ import java.util.List;
  * 本轮发生过「扇区点击」则松开触发键只关屏（clickedThisSession，实例每轮新建天然重置）。
  */
 public class EmoteWheelScreen extends Screen {
-    /** 顶部悬停名称预留高度 */
-    private static final int TOP_RESERVE = 26;
-    /** 底部（页码 + 控件行 + 编辑按钮）预留高度 */
-    private static final int BOTTOM_RESERVE = 76;
+    /** 轮盘上方预留：顶部目标名称（1.5 倍字号） */
+    private static final int TOP_RESERVE = 42;
+    /** 轮盘下方预留：页码 + 两行工具控件（26 + 18 + 3 + 18 + 余量） */
+    private static final int BOTTOM_RESERVE = 72;
     private static final String CANCEL_LABEL = "取消所有表情";
     /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
     private static final int EDIT_BUTTON_WIDTH = 120;
@@ -55,6 +55,8 @@ public class EmoteWheelScreen extends Screen {
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
+    /** 工具区（两行控件）的实际顶部位置（窗口过矮时会上提，页码据此避让） */
+    private int toolsTop;
 
     // 开屏/关屏动画（屏幕实例每轮新建 → 状态天然重置）
     private enum Phase { OPENING, OPEN, CLOSING }
@@ -150,7 +152,8 @@ public class EmoteWheelScreen extends Screen {
         int itemHeight = 18;
 
         SimpleButton info = new SimpleButton(0, 0, itemHeight, itemHeight, Component.literal("ⓘ"), () -> { });
-        info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.info_tooltip")));
+        info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
+                mode == WheelMode.QUICK ? "ds_quickemotes.wheel.info_tooltip_quick" : "ds_quickemotes.wheel.info_tooltip_full")));
 
         styleButton = new SimpleButton(0, 0, 80, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
         styleButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.style_tooltip")));
@@ -164,7 +167,10 @@ public class EmoteWheelScreen extends Screen {
 
         int rowWidth = info.getWidth() + gap + styleButton.getWidth() + gap + previewLock.getWidth();
         int rowX = width / 2 - rowWidth / 2;
-        int rowY = bottomY + 26;
+        // 底部兜底：窗口过矮（或半径倍率设得很大）时把工具区上提到屏幕内，保证始终可点
+        int toolsHeight = itemHeight + gap + itemHeight;
+        int rowY = Math.max(4, Math.min(bottomY + 26, height - toolsHeight - 4));
+        toolsTop = rowY;
 
         info.setPosition(rowX, rowY);
         rowX += info.getWidth() + gap;
@@ -442,8 +448,8 @@ public class EmoteWheelScreen extends Screen {
         QuickEmotesConfig.LabelStyle labelStyle = QuickEmotesConfig.LABEL_STYLE.get();
         boolean floating = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
         int outer = (int) layout.outerRadius();
-        int sideHeight = Mth.clamp((int) (layout.outerRadius() * 1.5), 80, height - 24);
-        int sideTop = centerY - sideHeight / 2;
+        int sideHeight = Mth.clamp((int) (layout.outerRadius() * 1.5), 80, Math.max(80, height - 24));
+        int sideTop = Mth.clamp(centerY - sideHeight / 2, 4, Math.max(4, height - sideHeight - 4));
         int sideElementWidth = Mth.clamp((int) (layout.outerRadius() * 1.3), 100, 140);
 
         int leftPanelLeft;
@@ -451,21 +457,32 @@ public class EmoteWheelScreen extends Screen {
         int rightPanelLeft;
         int rightPanelRight;
 
-        if (floating) {
-            // 悬浮模式：两侧元素的近轮盘边与轮盘外缘保持「一个编辑按钮宽度」的标准间距（外扩受屏幕约束）
-            leftPanelRight = centerX - outer - EDIT_BUTTON_WIDTH;
-            leftPanelLeft = Math.max(4, leftPanelRight - sideElementWidth);
-            rightPanelLeft = centerX + outer + EDIT_BUTTON_WIDTH;
-            rightPanelRight = Math.min(rightPanelLeft + sideElementWidth, width - 4);
-        } else {
-            leftPanelRight = centerX - outer - 12;
-            leftPanelLeft = leftPanelRight - sideElementWidth;
-            rightPanelLeft = centerX + outer + 12;
-            rightPanelRight = Math.min(rightPanelLeft + sideElementWidth, width - 4);
+        // 两侧元素：正常时与轮盘保持标准间距（悬浮 = 一个编辑按钮宽度，径向 = 12）；
+        // 窗口变窄时元素贴住窗口边框、保持完整宽度，与轮盘的间距连续收缩（可见的挤压过程），
+        // 收缩到几乎贴住轮盘才隐藏
+        int standardGap = floating ? EDIT_BUTTON_WIDTH : 12;
+        int leftBorderMargin = 4;
+        int rightBorderMargin = 8;
+        int minWheelGap = 2;
+
+        // 左侧：越出屏幕时贴左边界放置（保持完整宽度 → 右缘自然向轮盘挤压）
+        leftPanelRight = centerX - outer - standardGap;
+        leftPanelLeft = leftPanelRight - sideElementWidth;
+        if (leftPanelLeft < leftBorderMargin) {
+            leftPanelLeft = leftBorderMargin;
+            leftPanelRight = leftPanelLeft + sideElementWidth;
         }
 
-        boolean infoPanelSpace = leftPanelRight - leftPanelLeft >= 60;
-        boolean showPreview = rightPanelRight - rightPanelLeft >= 70 && player != null;
+        // 右侧：同理贴右边界放置
+        rightPanelLeft = centerX + outer + standardGap;
+        rightPanelRight = rightPanelLeft + sideElementWidth;
+        if (rightPanelRight > width - rightBorderMargin) {
+            rightPanelRight = width - rightBorderMargin;
+            rightPanelLeft = rightPanelRight - sideElementWidth;
+        }
+
+        boolean infoPanelSpace = leftPanelRight <= centerX - outer - minWheelGap;
+        boolean showPreview = rightPanelLeft >= centerX + outer + minWheelGap && player != null;
 
         // 悬浮文字的横向走廊（被两侧元素夹出）；极窄屏时放弃走廊，交给文字自身截断
         int labelLeftBound = infoPanelSpace ? leftPanelRight + 6 : 4;
@@ -524,7 +541,8 @@ public class EmoteWheelScreen extends Screen {
         if (display >= 0 && display < slots.size()) {
             lastHeaderText = slots.get(display).label();
         }
-        drawHeaderLabel(graphics, lastHeaderText, centerX, centerY - outer - 25);
+        // 窗口过矮时标题贴顶，避免被裁出屏幕
+        drawHeaderLabel(graphics, lastHeaderText, centerX, Math.max(4, centerY - outer - 25));
 
         // 左侧：紧凑属性面板（宽高随内容、相对圆心上下居中、程序化背景；淡出期间沿用最后条目）
         if (displayEntry != null) {
@@ -534,10 +552,17 @@ public class EmoteWheelScreen extends Screen {
             renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, lastPanelEntry);
         }
 
-        // 底部第一行：页码（基于名义半径，与控件行/按钮对齐；全透明帧跳过，见 mulAlpha 注释）
+        // 底部第一行：页码（与工具区对齐；工具区上提时页码跟随避让，全透明帧跳过）。
+        // 快捷轮盘没有组合时用引导文案代替页码（空盘不是出错）
         if (openAlpha > 0.004f) {
-            graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, centerY + (int) wheelRadius + 12,
-                    WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
+            int pageY = Math.max(2, Math.min(centerY + (int) wheelRadius + 12, toolsTop - 10));
+            if (mode == WheelMode.QUICK && totalEntryCount() == 0) {
+                graphics.drawCenteredString(font, Component.translatable("ds_quickemotes.wheel.quick_empty_hint"),
+                        centerX, pageY, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha));
+            } else {
+                graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, pageY,
+                        WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
+            }
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -868,7 +893,11 @@ public class EmoteWheelScreen extends Screen {
     }
 
     private double computeRadius() {
-        double base = Math.min(width / 2.0, (height - TOP_RESERVE - BOTTOM_RESERVE) / 2.0);
+        // 高度优先：为顶部名称与底部页码/工具控件预留固定空间（窗口矮时轮盘主动缩小），
+        // 宽度只做兜底（横屏窗口一般足够放下左右元素）
+        double heightLimited = (height - TOP_RESERVE - BOTTOM_RESERVE) / 2.0;
+        double widthLimited = width / 2.0 - 12.0;
+        double base = Math.min(heightLimited, widthLimited);
         return Mth.clamp(base * QuickEmotesConfig.WHEEL_SIZE_MULTIPLIER.get(), 40, (double) QuickEmotesConfig.MAX_WHEEL_RADIUS.get());
     }
 

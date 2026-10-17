@@ -24,7 +24,6 @@ public class SimpleButton extends FadingWidget {
         this.onPress = onPress;
     }
 
-    /** 宽度按文字自动计算，高度固定 20 */
     public SimpleButton(final Component message, final Runnable onPress) {
         this(0, 0, Minecraft.getInstance().font.width(message) + 24, 16, message, onPress);
     }

@@ -7,6 +7,7 @@ modId="ds_quickemotes"
 version="1.0.0"
 displayName="Dragon Survival Quick Emotes"
 authors="HOZ,Deepseek"
+logoFile="icon.png"
 description='''
 A client-side emote radial menu for Dragon Survival: a quick combo wheel plus a full emote wheel, with a dragon model preview.
 为龙之生存添加了一个纯客户端侧的快速表情轮盘

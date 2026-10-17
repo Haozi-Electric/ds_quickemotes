@@ -91,7 +91,8 @@ public class ComboEditorScreen extends Screen {
         }
         panelTop = 44;
         panelBottom = panelTop + Math.max(90, Math.min(220, height - panelTop - 72));
-        bottomY = panelBottom + 14;
+        // 窗口过矮时底栏上提，保证按钮始终可点
+        bottomY = Math.max(panelTop + 20, Math.min(panelBottom + 14, height - 22));
 
         SimpleButton create = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.new"), this::createCombo);

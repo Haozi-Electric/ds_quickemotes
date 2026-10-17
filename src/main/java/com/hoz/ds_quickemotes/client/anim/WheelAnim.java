@@ -44,7 +44,7 @@ public final class WheelAnim {
         return 1f - u * u * u;
     }
 
-    /** 帧率无关的指数平滑：任何帧率下手感一致（web 插值思路） */
+    /** 帧率无关的指数平滑 */
     public static float smooth(final float current, final float target, final float tauMs, final float dtMs) {
         return current + (target - current) * (1f - (float) Math.exp(-dtMs / tauMs));
     }
