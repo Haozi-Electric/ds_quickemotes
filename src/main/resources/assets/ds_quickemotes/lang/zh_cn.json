@@ -25,7 +25,7 @@
   "ds_quickemotes.configuration.editor": "组合编辑器",
   "ds_quickemotes.configuration.editor.button": "组合编辑器",
   "ds_quickemotes.configuration.editor.previewLock": "编辑器预览锁定",
-  "ds_quickemotes.configuration.editor.previewLock.tooltip": "开启后，编辑器内鼠标离开表情/组合仍保持最后的预览（与轮盘预览锁定独立）",
+  "ds_quickemotes.configuration.editor.previewLock.tooltip": "鼠标移走后保持预览",
 
   "ds_quickemotes.combo.default_name": "自定义表情组合",
 

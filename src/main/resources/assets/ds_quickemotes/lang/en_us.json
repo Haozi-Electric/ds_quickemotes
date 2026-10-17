@@ -25,7 +25,7 @@
   "ds_quickemotes.configuration.editor": "Combo editor",
   "ds_quickemotes.configuration.editor.button": "Combo Editor",
   "ds_quickemotes.configuration.editor.previewLock": "Editor preview lock",
-  "ds_quickemotes.configuration.editor.previewLock.tooltip": "Keep the last preview in the editor after the cursor leaves an emote/combo (independent from the wheel's preview lock)",
+  "ds_quickemotes.configuration.editor.previewLock.tooltip": "Keep the preview active after the mouse is moved away",
 
   "ds_quickemotes.combo.default_name": "Custom Combo",
 

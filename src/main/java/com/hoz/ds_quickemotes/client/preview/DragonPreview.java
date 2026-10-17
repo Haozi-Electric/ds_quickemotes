@@ -146,11 +146,17 @@ public final class DragonPreview {
         // 实时动画时钟推进（与 DS 假龙 globalTickCount 同源）
         realtimeAnimationClock += Minecraft.getInstance().getTimer().getRealtimeDeltaTicks();
 
-        // 目标未变且一次性预览动画已播完 → 重播（预览锁定期间鼠标移出轮盘也会持续循环；此处每帧检查）
-        if (!currentTarget.isEmpty() && nonePlaying()) {
+        // 目标中的非循环表情播完后重播：stop → begin → forceAnimationReset。
+        // 只 begin 会被 GeckoLib 的同名动画去重吞掉（悬停别的表情之所以能重播，是因为它走了 setTarget 的重置路径）；
+        // idle / loops 表情不参与判定，避免 blend 预览里的 idle 永远阻塞一次性动画的重播。
+        if (needsReplay()) {
             for (DragonEmote emote : currentTarget) {
-                dragon.beginPlayingEmote(emote);
+                if (!emote.loops() && !dragon.isPlayingEmote(emote)) {
+                    dragon.stopEmote(emote);
+                    dragon.beginPlayingEmote(emote);
+                }
             }
+            armEmoteControllers();
         }
 
         ClientDragonRenderer.partialTick = partialTick;
@@ -199,13 +205,14 @@ public final class DragonPreview {
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, false);
     }
 
-    private static boolean nonePlaying() {
+    /** 是否有非循环目标已经停下（idle/loops 表情不参与，避免阻塞一次性动画的重播） */
+    private static boolean needsReplay() {
         for (DragonEmote emote : currentTarget) {
-            if (dragon.isPlayingEmote(emote)) {
-                return false;
+            if (!emote.loops() && !dragon.isPlayingEmote(emote)) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     private static void ensure(final Player player) {
