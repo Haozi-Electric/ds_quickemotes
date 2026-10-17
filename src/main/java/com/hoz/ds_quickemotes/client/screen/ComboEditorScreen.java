@@ -76,6 +76,8 @@ public class ComboEditorScreen extends Screen {
     /** 预览区拖拽：左键旋转、右键平移（与轮盘同款） */
     private boolean draggingRotate;
     private boolean draggingPan;
+    /** 预览区滚轮缩放（仅编辑器内、仅预览区内生效） */
+    private float previewZoom = 1f;
     private SimpleButton deleteButton;
     private EditBox nameBox;
     private boolean syncingName;
@@ -442,8 +444,8 @@ public class ComboEditorScreen extends Screen {
             return;
         }
 
-        // 与轮盘预览同款：开放式绘制，不裁剪；按可用高度收敛缩放
-        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * (0.9f + 0.1f * openAlpha);
+        // 与轮盘预览同款：开放式绘制，不裁剪；按可用高度收敛缩放，再乘区域内的滚轮缩放系数
+        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
         int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
         DragonPreview.setTarget(player, previewTarget);
         DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
@@ -702,6 +704,11 @@ public class ComboEditorScreen extends Screen {
     public boolean mouseScrolled(final double mouseX, final double mouseY, final double scrollX, final double scrollY) {
         if (scrollY == 0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        }
+        // 预览区内滚轮 = 缩放（列表滚动仍走下面的列判定）
+        if (previewVisible && inPreviewArea(mouseX, mouseY)) {
+            previewZoom = Mth.clamp((float) (previewZoom * Math.pow(1.1, scrollY)), 0.5f, 2.5f);
+            return true;
         }
         if (overColumn(0, mouseX, mouseY)) {
             float maxScroll = Math.max(0f, combos.size() * ROW_HEIGHT - contentHeight());
