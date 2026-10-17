@@ -9,14 +9,10 @@ displayName="Dragon Survival Quick Emotes"
 authors="HOZ,Deepseek"
 description='''
 A client-side emote radial menu for Dragon Survival: a quick combo wheel plus a full emote wheel, with a dragon model preview.
-纯客户端龙之生存表情轮盘：快捷组合轮盘 + 完整表情轮盘，含龙模型预览。
+为龙之生存添加了一个纯客户端侧的快速表情轮盘
 '''
 
-[[mixins]]
-config="ds_quickemotes.mixins.json"
-
-# NeoForge 下限对齐 Dragon Survival 自己的下限（[21.1.186,)）：
-# 我们只用 DS 已依赖的老 API，能跑 DS 的整合包就能跑本模组。
+# NeoForge 下限对齐 Dragon Survival 自己的下限（[21.1.186,)）
 [[dependencies.ds_quickemotes]]
     modId="neoforge"
     type="required"

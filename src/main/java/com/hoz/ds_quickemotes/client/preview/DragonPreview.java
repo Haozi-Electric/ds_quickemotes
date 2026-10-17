@@ -28,19 +28,18 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 右侧龙模型预览（M4）。
- * 隔离方案（以 DS 皮肤界面为基准）：
+ * 右侧龙模型预览。
+ * 隔离方案（与 DS 皮肤界面一致）：
  * - 自建 FakeClientPlayer（onGround 覆写为 true → 基础姿态走 idle 而非坠落），
  *   持真玩家的 DragonStateHandler；移动数据为假玩家默认值 → 不受摄像机/姿态污染；
  * - useVisualScale + scale=1.0 → 固定基础体型；
  * - overrideUUIDWithLocalPlayerForTextureFetch=true → 贴图解析走真玩家（保留自定义皮肤）；
  * - 标准控制器栈照常运行（getPlayer() 返回假玩家）；悬停目标以静音副本应用。
- * 交互：预览区内左键拖拽旋转（俯仰无死区）、右键拖拽平移（滚轮留给翻页，不做缩放）；
- * 初始朝向为固定常量（用户调校值，会话内拖拽可覆盖，不做持久化）。
+ * 交互：预览区内左键拖拽旋转、右键拖拽平移（滚轮留给翻页）。
  */
 public final class DragonPreview {
     private static final int FAKE_PLAYER_NUMBER = 20;
-    /** 初始朝向（用户调校后固化；单位与拖拽一致，1 单位 = 10°） */
+    /** 初始朝向常量；单位与拖拽一致，1 单位 = 10° */
     private static final float DEFAULT_YAW = 4.4701557f;
     private static final float DEFAULT_PITCH = -2.737381f;
 
@@ -78,7 +77,7 @@ public final class DragonPreview {
 
     private DragonPreview() { }
 
-    /** 左键拖拽：旋转（按用户要求去掉俯仰死区） */
+    /** 左键拖拽：旋转 */
     public static void addRotation(final float deltaYaw, final float deltaPitch) {
         yaw += deltaYaw;
         pitch += deltaPitch;

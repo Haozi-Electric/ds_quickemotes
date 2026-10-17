@@ -1,6 +1,5 @@
 plugins {
     id 'java-library'
-    id 'maven-publish'
     id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
 }
@@ -11,12 +10,6 @@ tasks.named('wrapper', Wrapper).configure {
 
 version = mod_version
 group = mod_group_id
-
-sourceSets.main.resources {
-    srcDir('src/generated/resources')
-
-    exclude("src/generated/**/.cache")
-}
 
 repositories {
     maven {
@@ -49,25 +42,9 @@ neoForge {
     }
 
     runs {
+        // 纯客户端模组：只需要 client 运行
         client {
             client()
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        }
-
-        server {
-            server()
-            programArgument '--nogui'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        }
-
-        gameTestServer {
-            type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        }
-
-        data {
-            data()
-            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
         }
 
         configureEach {
@@ -110,19 +87,6 @@ dependencies {
     } else {
         compileOnly 'curse.maven:dragons-survival-420799:8010249' // 2.0.54
         localRuntime 'curse.maven:dragons-survival-420799:8010249'
-    }
-}
-
-publishing {
-    publications {
-        register('mavenJava', MavenPublication) {
-            from components.java
-        }
-    }
-    repositories {
-        maven {
-            url "file://${project.projectDir}/repo"
-        }
     }
 }
 

@@ -88,7 +88,7 @@ public final class ForceLoop {
         return !emotes.isEmpty() && TARGETS.containsKey(keyOf(emotes));
     }
 
-    /** 用户手动停掉了某个成员（比如从完整轮盘关闭）→ 放弃所有包含它的强制目标 */
+    /** 手动停掉了某个成员（比如从完整轮盘关闭）→ 放弃所有包含它的强制目标 */
     public static void removeContaining(final DragonEmote emote) {
         TARGETS.values().removeIf(emotes -> emotes.contains(emote));
     }

@@ -25,9 +25,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 组合编辑器（M6）。
- * 单屏三栏：左 = 组合列表 / 中 = 当前组合成员 / 右 = 全部表情。
- * 数据操作即时保存（拷贝 → EmoteComboStore.setCombos → save），按当前龙种分文件。
+ * 组合编辑器：单屏三栏（组合列表 / 当前成员 / 全部表情），按当前龙种分文件存储。
  */
 public class ComboEditorScreen extends Screen {
     private static final int COLUMN_WIDTH = 150;

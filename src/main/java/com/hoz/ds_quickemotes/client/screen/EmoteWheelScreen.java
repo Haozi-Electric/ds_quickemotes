@@ -251,7 +251,7 @@ public class EmoteWheelScreen extends Screen {
 
                 if (elapsed >= WheelAnim.CLOSE_MS) {
                     if (triggerHeld) {
-                        // 关屏动画期间又按住了触发键 → 直接重新展开（与示范页一致）
+                        // 关屏动画期间又按住了触发键 → 直接重新展开
                         phase = Phase.OPENING;
                         phaseStartMs = now;
                     } else {
@@ -272,7 +272,7 @@ public class EmoteWheelScreen extends Screen {
         phase = Phase.CLOSING;
     }
 
-    /** 视觉布局：半径乘开屏进度；交互判定始终用名义布局（宽容手感，与示范页一致） */
+    /** 视觉布局：半径乘开屏进度；交互判定始终用名义布局（宽容手感） */
     private WheelLayout visualLayout() {
         boolean narrowRing = QuickEmotesConfig.LABEL_STYLE.get() == QuickEmotesConfig.LabelStyle.FLOATING;
         return new WheelLayout(wheelRadius * openScale, 1 + entriesOnPage(page), narrowRing);
@@ -645,7 +645,7 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING
                 && (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
                 || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode))) {
-            // 关屏动画期间重新按住触发键 → 动画播完后直接重开（与示范页一致）
+            // 关屏动画期间重新按住触发键 → 动画播完后直接重开
             triggerHeld = true;
             return true;
         }

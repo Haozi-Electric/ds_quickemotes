@@ -31,14 +31,6 @@ public class SimpleToggle extends FadingWidget {
         this.onToggle = onToggle;
     }
 
-    public boolean isChecked() {
-        return checked;
-    }
-
-    public void setChecked(final boolean checked) {
-        this.checked = checked;
-    }
-
     @Override
     public void onClick(final double mouseX, final double mouseY) {
         checked = !checked;

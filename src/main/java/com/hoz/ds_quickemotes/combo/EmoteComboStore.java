@@ -34,7 +34,7 @@ public final class EmoteComboStore {
         return CACHE.computeIfAbsent(speciesId, EmoteComboStore::load);
     }
 
-    /** 替换缓存（M5 编辑器保存时使用），随后调用 {@link #save} 落盘 */
+    /** 替换缓存，随后调用 {@link #save} 落盘 */
     public static void setCombos(final ResourceLocation speciesId, final List<EmoteCombo> combos) {
         CACHE.put(speciesId, new ArrayList<>(combos));
     }

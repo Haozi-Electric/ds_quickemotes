@@ -2,10 +2,7 @@ package com.hoz.ds_quickemotes.client.anim;
 
 import net.minecraft.util.Mth;
 
-/**
- * M5 动效参数与插值工具（示范页 run/wheel_anim_demo.html 的 Java 版，数值一致）。
- * 全部时长/τ 集中在此，实机调手感只改这里。
- */
+/** 动效参数与插值工具：全部时长/τ 集中在此。 */
 public final class WheelAnim {
     /** 开屏：半径 0→1（easeOutCubic） */
     public static final float OPEN_MS = 150f;

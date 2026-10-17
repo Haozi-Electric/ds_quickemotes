@@ -2,7 +2,7 @@
   "key.categories.ds_quickemotes": "Dragon Survival Quick Emotes",
   "key.ds_quickemotes.quick_wheel": "Quick Emote Wheel (hold)",
   "key.ds_quickemotes.full_wheel": "Full Emote Wheel (hold)",
-  "key.ds_quickemotes.modifier": "Wheel Modifier (hold + quick wheel key = full wheel)",
+  "key.ds_quickemotes.modifier": "Wheel Modifier",
 
   "ds_quickemotes.configuration.wheel": "Wheel Layout",
   "ds_quickemotes.configuration.wheel.maxRadius": "Max Wheel Radius",
@@ -21,7 +21,7 @@
   "ds_quickemotes.configuration.wheel.sizeMultiplier.tooltip": "Actual radius = min(usable half-screen space × multiplier, max radius)",
   "ds_quickemotes.configuration.wheel.pageSize.tooltip": "Emotes per page (1–9), excluding the fixed \"Cancel all emotes\" sector",
   "ds_quickemotes.configuration.wheel.labelStyle.tooltip": "Radial = labels along sectors; Floating = horizontal labels outside the wheel",
-  "ds_quickemotes.configuration.wheel.previewLock.tooltip": "Keep the last previewed emote after the cursor leaves the wheel; hover \"Cancel all emotes\" to reset",
+  "ds_quickemotes.configuration.wheel.previewLock.tooltip": "Keep the last previewed emote after the cursor leaves the wheel; hover \"Cancel all emotes\" to reset to the idle stance",
 
   "ds_quickemotes.combo.default_name": "Custom Combo",
 
@@ -30,8 +30,8 @@
   "ds_quickemotes.wheel.style_radial": "Radial",
   "ds_quickemotes.wheel.style_floating": "Floating",
   "ds_quickemotes.wheel.lock_preview": "Lock Preview",
-  "ds_quickemotes.wheel.lock_preview_tooltip": "Keep the last previewed emote after the cursor leaves the wheel",
-  "ds_quickemotes.wheel.info_tooltip": "■ This is the emote wheel.\n- Hold the key to open it, move to a target sector and release to apply; repeat on the same sector to turn it off.\n- Left click a sector to toggle it; right click to §6force-loop§r§f it (red indicator, finished actions replay automatically).\n- Use the §6mouse wheel§r§f to flip pages; release over the \"Cancel all emotes\" sector to stop everything.\n- Preview area: drag with the left/right mouse button to rotate/pan.",
+  "ds_quickemotes.wheel.lock_preview_tooltip": "Keep the preview after the cursor leaves the wheel; hover over \"Cancel all emotes\" to reset to the idle stance",
+  "ds_quickemotes.wheel.info_tooltip": "■ This is the emote wheel.\n- Hold the key to open it, move to a target sector and release to apply; repeat on the same sector to turn it off.\n- Left click a sector to toggle it; right click to §6force-loop§r§f it.\n- Use the §6mouse wheel§r§f to flip pages; release over or click the \"Cancel all emotes\" sector to stop everything.\n- Preview area: drag with the left/right mouse button to rotate/pan.",
   "ds_quickemotes.editor.title": "Edit Combos",
   "ds_quickemotes.editor.combo_list": "Combos",
   "ds_quickemotes.editor.members": "Members",

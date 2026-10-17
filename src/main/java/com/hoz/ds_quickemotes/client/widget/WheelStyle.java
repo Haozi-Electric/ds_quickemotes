@@ -10,12 +10,8 @@ public final class WheelStyle {
     public static final int FILL = 0x98101010;
     /** 悬停填充（略亮） */
     public static final int FILL_HOVER = 0xA01A222C;
-    /** 激活/勾选填充（淡蓝） */
-    public static final int FILL_ACTIVE = 0x6A00B2FF;
 
     public static final int BORDER = 0x30FFFFFF;
-    public static final int BORDER_HOVER = 0x8000B2FF;
-    public static final int BORDER_ACTIVE = 0xC000B2FF;
 
     public static final int TEXT = 0xFFFFFF;
     public static final int TEXT_DIM = 0xD0D0D0;
