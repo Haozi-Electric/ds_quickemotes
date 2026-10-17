@@ -6,6 +6,7 @@ import com.hoz.ds_quickemotes.client.QuickEmoteKeybinds;
 import com.hoz.ds_quickemotes.client.WheelMode;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.client.preview.DragonPreview;
+import com.hoz.ds_quickemotes.client.util.EmoteAttributeLines;
 import com.hoz.ds_quickemotes.client.wheel.WheelLayout;
 import com.hoz.ds_quickemotes.client.wheel.WheelMemory;
 import com.hoz.ds_quickemotes.client.wheel.WheelRenderer;
@@ -601,7 +602,11 @@ public class EmoteWheelScreen extends Screen {
         List<AttrLine> lines = new ArrayList<>();
 
         if (entry.emotes().isEmpty()) {
-            lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.unavailable").getString(), WheelStyle.TEXT_DIM));
+            // 空组合 ≠ 表情失效：成员数为 0 的完整组合提示「组合为空」
+            Component text = entry.comboKey() != null && entry.declaredMembers() == 0
+                    ? Component.translatable("ds_quickemotes.attr.combo_empty")
+                    : Component.translatable("ds_quickemotes.attr.unavailable");
+            lines.add(new AttrLine(text.getString(), WheelStyle.TEXT_DIM));
             return lines;
         }
 
@@ -611,41 +616,9 @@ public class EmoteWheelScreen extends Screen {
                 lines.add(new AttrLine("· " + emote.name().getString(), WheelStyle.TEXT));
             }
         } else {
-            DragonEmote emote = entry.emotes().get(0);
-            lines.add(attr("loops", yesNo(emote.loops())));
-
-            // 时长：表情未显式配置时按动画实际长度解析（tick → 秒）。
-            // 静态姿势类动画（无 animation_length 且关键帧只在 0 点）会被 GeckoLib 标成哨兵值 → 显示「持续」
-            double durationTicks = emote.duration();
-            if (durationTicks == DragonEmote.NO_DURATION && minecraft.player != null) {
-                durationTicks = DSEmoteBridge.animationLengthTicks(minecraft.player, emote);
-            }
-            Component duration;
-            if (durationTicks > 1_000_000) {
-                duration = Component.translatable("ds_quickemotes.attr.duration_endless");
-            } else if (durationTicks > 0) {
-                duration = Component.translatable("ds_quickemotes.attr.seconds", Component.literal(String.format("%.1f", durationTicks / 20.0)));
-            } else {
-                duration = Component.translatable("ds_quickemotes.attr.duration_animation");
-            }
-            lines.add(attr("duration", duration));
-
-            if (emote.speed() != DragonEmote.DEFAULT_SPEED) {
-                lines.add(attr("speed", Component.literal("×" + emote.speed())));
-            }
-
-            lines.add(attr("blend", yesNo(emote.blend())));
-            lines.add(attr("can_move", yesNo(emote.canMove())));
-            lines.add(attr("sound", yesNo(emote.sound().isPresent())));
-
-            if (emote.locksHead()) {
-                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.locks_head").getString(), WheelStyle.TEXT));
-            }
-            if (emote.locksTail()) {
-                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.locks_tail").getString(), WheelStyle.TEXT));
-            }
-            if (emote.thirdPerson()) {
-                lines.add(new AttrLine(Component.translatable("ds_quickemotes.attr.third_person").getString(), WheelStyle.TEXT));
+            // 单表情属性（与编辑器悬停提示共用同一套文案）
+            for (Component line : EmoteAttributeLines.of(minecraft.player, entry.emotes().get(0))) {
+                lines.add(new AttrLine(line.getString(), WheelStyle.TEXT));
             }
         }
 
@@ -663,14 +636,6 @@ public class EmoteWheelScreen extends Screen {
         }
 
         return lines;
-    }
-
-    private static AttrLine attr(final String key, final Component value) {
-        return new AttrLine(Component.translatable("ds_quickemotes.attr." + key, value).getString(), WheelStyle.TEXT);
-    }
-
-    private static Component yesNo(final boolean value) {
-        return Component.translatable(value ? "ds_quickemotes.attr.yes" : "ds_quickemotes.attr.no");
     }
 
     // ------------------------------------------------------------ 输入
@@ -907,8 +872,11 @@ public class EmoteWheelScreen extends Screen {
         return Mth.clamp(base * QuickEmotesConfig.WHEEL_SIZE_MULTIPLIER.get(), 40, (double) QuickEmotesConfig.MAX_WHEEL_RADIUS.get());
     }
 
-    /** 当前页的一个可选条目（不含固定的取消扇区）：FULL = 单表情；QUICK = 组合（已解析表情实例） */
-    private record WheelEntry(String label, List<DragonEmote> emotes, String comboKey) { }
+    /**
+     * 当前页的一个可选条目（不含固定的取消扇区）：FULL = 单表情；QUICK = 组合（已解析表情实例）。
+     * declaredMembers = 组合声明的成员数（含解析不到的失效 key），用于区分「空组合」与「成员全部失效」。
+     */
+    private record WheelEntry(String label, List<DragonEmote> emotes, String comboKey, int declaredMembers) { }
 
     /** 当前页条目；QUICK 模式的组合在此对照当前身体表情集解析，失效项忽略 */
     private List<WheelEntry> currentEntries() {
@@ -927,7 +895,7 @@ public class EmoteWheelScreen extends Screen {
 
             for (int i = from; i < to; i++) {
                 DragonEmote emote = emotes.get(i);
-                entries.add(new WheelEntry(emote.name().getString(), List.of(emote), null));
+                entries.add(new WheelEntry(emote.name().getString(), List.of(emote), null, 1));
             }
             return entries;
         }
@@ -952,7 +920,8 @@ public class EmoteWheelScreen extends Screen {
                 }
             }
 
-            entries.add(new WheelEntry(entryLabel(combo, resolved), List.copyOf(resolved), ComboActivation.keyOf(combo)));
+            entries.add(new WheelEntry(entryLabel(combo, resolved), List.copyOf(resolved),
+                    ComboActivation.keyOf(combo), combo.emoteKeys().size()));
         }
 
         return entries;

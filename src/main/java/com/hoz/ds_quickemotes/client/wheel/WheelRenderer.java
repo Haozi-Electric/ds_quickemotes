@@ -339,8 +339,10 @@ public final class WheelRenderer {
 
             float scale = (float) Mth.clamp(available / widest, TEXT_MIN_SCALE, TEXT_MAX_SCALE);
 
-            // 切向堆叠空间检查（按内端弦长近似）
-            double chord = 2 * innerRadius * Math.sin(Math.toRadians(sectorDegrees) / 2);
+            // 切向堆叠空间检查（按内端弦长近似）；
+            // 扇区数=1（空轮盘）时角度为 360°，sin(180°)=0 会让弦长退化为 0 → 钳到 ≤180°
+            double chordDegrees = Math.min(sectorDegrees, 180.0);
+            double chord = 2 * innerRadius * Math.sin(Math.toRadians(chordDegrees) / 2);
             if (lineCount * font.lineHeight * scale > chord) {
                 continue;
             }
