@@ -38,13 +38,12 @@ public class ComboEditorScreen extends Screen {
     private static final int BOTTOM_BUTTON_WIDTH = 72;
     private static final int BOTTOM_BUTTON_GAP = 6;
     private static final int NAME_ROW_HEIGHT = 18;
-    /** 名称框与预览框、预览框与成员计数之间的间距 */
-    private static final int PREVIEW_GAP = 4;
+    /** 成员面板 / 输入框 / 预览框之间的竖向间距 */
+    private static final int STACK_GAP = 4;
     private static final int MEMBER_COUNT_HEIGHT = 12;
-    private static final int PREVIEW_MIN_HEIGHT = 58;
-    /** 中栏预留（含预览框最小高度之外的全部固定行高）；预览高 = 中栏总高 - 该值 */
-    private static final int MEMBER_LAYOUT_BASE = HEADER_HEIGHT + 2 + NAME_ROW_HEIGHT + PREVIEW_GAP
-            + PREVIEW_GAP + MEMBER_COUNT_HEIGHT + MAX_MEMBERS * ROW_HEIGHT + PANEL_PADDING;
+    /** 成员面板固定高度：标题 + 计数 + 4 行成员 + 内边距（保证 4 成员完整可见） */
+    private static final int MEMBER_PANEL_HEIGHT = HEADER_HEIGHT + 2 + MEMBER_COUNT_HEIGHT
+            + MAX_MEMBERS * ROW_HEIGHT + PANEL_PADDING;
 
     private final long openedAt = Util.getMillis();
     private long lastFrameMs;
@@ -58,12 +57,12 @@ public class ComboEditorScreen extends Screen {
     private int panelTop;
     private int panelBottom;
     private int bottomY;
-    /** 中栏内部纵向布局：名称行 → 预览框 → 成员计数 → 4 行成员 */
-    private int nameY;
-    private int previewTop;
-    private int previewBottom;
-    private int memberCountY;
-    private int memberRowsTop;
+    /** 中栏纵向布局：成员面板（缩短）→ 名称输入框 → 龙模型预览框，底边与左右栏对齐 */
+    private int memberPanelBottom;
+    private int inputY;
+    private int inputBottom;
+    private int dragonTop;
+    private int dragonBottom;
     private boolean previewVisible;
 
     private final List<SimpleRow> comboRows = new ArrayList<>();
@@ -114,22 +113,15 @@ public class ComboEditorScreen extends Screen {
         // 窗口过矮时底栏上提，保证按钮始终可点
         bottomY = Math.max(panelTop + 20, Math.min(panelBottom + 14, height - 22));
 
-        // 中栏：名称框上移，名称下方先放预览框，再排成员计数 + 4 行成员。
-        // 预览高度吃掉中栏的剩余空间；窗口过矮时隐藏预览，成员仍完整显示。
+        // 中栏：成员面板缩短（仍完整容纳 4 成员），输入框随底边上移，空出的下方整块留给预览龙。
+        // 成员面板 + 输入框 + 预览框的底边与左右栏对齐，整体组成一个矩形。
         DragonPreview.resetPan();
-        nameY = panelTop + HEADER_HEIGHT + 2;
-        int previewHeight = (panelBottom - panelTop) - MEMBER_LAYOUT_BASE;
-        previewVisible = previewHeight >= PREVIEW_MIN_HEIGHT;
-        if (previewVisible) {
-            previewTop = nameY + NAME_ROW_HEIGHT + PREVIEW_GAP;
-            previewBottom = previewTop + previewHeight;
-            memberCountY = previewBottom + PREVIEW_GAP;
-        } else {
-            previewTop = 0;
-            previewBottom = 0;
-            memberCountY = nameY + NAME_ROW_HEIGHT + PANEL_PADDING;
-        }
-        memberRowsTop = memberCountY + MEMBER_COUNT_HEIGHT;
+        memberPanelBottom = panelTop + MEMBER_PANEL_HEIGHT;
+        inputY = memberPanelBottom + STACK_GAP;
+        inputBottom = inputY + NAME_ROW_HEIGHT;
+        dragonTop = inputBottom + STACK_GAP;
+        dragonBottom = panelBottom;
+        previewVisible = dragonBottom - dragonTop >= 20;
 
         SimpleButton create = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.new"), this::createCombo);
@@ -146,7 +138,7 @@ public class ComboEditorScreen extends Screen {
 
         // 组合名输入框：EditBox 无边框时文字绘于控件原点（无内边距、无垂直居中），
         // 因此把控件本体挪到名称行文字应有的位置（水平内边距 4、垂直居中）
-        nameBox = new EditBox(font, columnLeft[1] + PANEL_PADDING + 4, nameY + 5,
+        nameBox = new EditBox(font, columnLeft[1] + PANEL_PADDING + 4, inputY + 5,
                 COLUMN_WIDTH - PANEL_PADDING * 2 - 8, 13, Component.empty());
         nameBox.setBordered(false);
         nameBox.setMaxLength(48);
@@ -381,8 +373,10 @@ public class ComboEditorScreen extends Screen {
     }
 
     private boolean overColumn(final int column, final double mouseX, final double mouseY) {
+        // 中栏只到缩短后的成员面板底部（输入框与预览框不是列表区）
+        int bottom = column == 1 ? Math.min(contentBottom(), memberPanelBottom - PANEL_PADDING) : contentBottom();
         return mouseX >= columnLeft[column] && mouseX < columnLeft[column] + COLUMN_WIDTH
-                && mouseY >= contentTop() && mouseY < contentBottom();
+                && mouseY >= contentTop() && mouseY < bottom;
     }
 
     // ------------------------------------------------------------ 渲染
@@ -424,14 +418,6 @@ public class ComboEditorScreen extends Screen {
         drawMembers(graphics, mouseX, mouseY, partialTick, openAlpha);
         drawLibrary(graphics, mouseX, mouseY, partialTick, openAlpha);
 
-        // 名字输入框底板（EditBox 无边框，文字由 widget 渲染层绘制）
-        if (selected >= 0 && selected < combos.size() && openAlpha > 0.004f) {
-            int nameLeft = columnLeft[1] + PANEL_PADDING;
-            int nameRight = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING;
-            WheelStyle.panel(graphics, nameLeft, nameY, nameRight, nameY + NAME_ROW_HEIGHT,
-                    WheelAnim.mulAlpha(WheelStyle.FILL, openAlpha), WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
-        }
-
         super.render(graphics, mouseX, mouseY, partialTick);
 
         // 原版硬跟随 tooltip（直接按鼠标位置绘制，无延迟/滑动动画；多行用 List）
@@ -449,15 +435,15 @@ public class ComboEditorScreen extends Screen {
 
         int left = columnLeft[1] + PANEL_PADDING + 1;
         int right = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING - 1;
-        int top = previewTop + 1;
-        int bottom = previewBottom - 1;
+        int top = dragonTop + 1;
+        int bottom = dragonBottom - 1;
         int areaHeight = bottom - top;
         if (areaHeight < 20) {
             return;
         }
 
         // 与轮盘预览同款缩放策略：按可用高度收敛，开屏时轻微放大过渡
-        float scale = Mth.clamp(areaHeight / 3.4f, 16f, 40f) * (0.9f + 0.1f * openAlpha);
+        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * (0.9f + 0.1f * openAlpha);
         int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
         DragonPreview.setTarget(player, previewTarget);
         graphics.enableScissor(left, top, right, bottom);
@@ -493,16 +479,21 @@ public class ComboEditorScreen extends Screen {
         for (int i = 0; i < 3; i++) {
             int left = columnLeft[i];
             int right = left + COLUMN_WIDTH;
-            WheelStyle.panel(graphics, left, panelTop, right, panelBottom, fill, border);
+            // 中栏成员面板缩短：输入框与预览框占用其下方空间
+            int columnBottom = i == 1 ? memberPanelBottom : panelBottom;
+            WheelStyle.panel(graphics, left, panelTop, right, columnBottom, fill, border);
             graphics.drawString(font, headers[i], left + PANEL_PADDING, panelTop + 5, headerColor, false);
             graphics.fill(left + PANEL_PADDING, panelTop + HEADER_HEIGHT, right - PANEL_PADDING, panelTop + HEADER_HEIGHT + 1,
                     WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha * 0.6f));
         }
 
-        // 中栏预览框：名称行与成员区之间的矩形空缺
-        if (previewVisible) {
-            WheelStyle.panel(graphics, columnLeft[1] + PANEL_PADDING, previewTop,
-                    columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING, previewBottom, fill, border);
+        int innerLeft = columnLeft[1] + PANEL_PADDING;
+        int innerRight = columnLeft[1] + COLUMN_WIDTH - PANEL_PADDING;
+        if (selected >= 0 && selected < combos.size()) {
+            WheelStyle.panel(graphics, innerLeft, inputY, innerRight, inputBottom, fill, border);
+        }
+        if (dragonBottom - dragonTop >= 4) {
+            WheelStyle.panel(graphics, innerLeft, dragonTop, innerRight, dragonBottom, fill, border);
         }
     }
 
@@ -545,28 +536,30 @@ public class ComboEditorScreen extends Screen {
         }
         int left = columnLeft[1] + PANEL_PADDING;
         int dim = WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha);
+        int countY = contentTop();
+        int rowsTop = countY + MEMBER_COUNT_HEIGHT;
 
         if (selected < 0 || selected >= combos.size()) {
             graphics.drawString(font, Component.translatable("ds_quickemotes.editor.select_hint"),
-                    left, memberRowsTop, dim, false);
+                    left, rowsTop, dim, false);
             return;
         }
 
         EmoteCombo combo = combos.get(selected);
         graphics.drawString(font, Component.translatable("ds_quickemotes.editor.member_count",
                         combo.emoteKeys().size(), MAX_MEMBERS),
-                left, memberCountY, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
+                left, countY, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
 
         if (memberRows.isEmpty()) {
             graphics.drawString(font, Component.translatable("ds_quickemotes.editor.empty_members"),
-                    left, memberRowsTop, dim, false);
+                    left, rowsTop, dim, false);
             return;
         }
 
         boolean inside = overColumn(1, mouseX, mouseY);
-        graphics.enableScissor(columnLeft[1] + 1, memberRowsTop,
-                columnLeft[1] + COLUMN_WIDTH - 1, panelBottom - PANEL_PADDING);
-        int rowY = memberRowsTop;
+        graphics.enableScissor(columnLeft[1] + 1, rowsTop,
+                columnLeft[1] + COLUMN_WIDTH - 1, memberPanelBottom - PANEL_PADDING);
+        int rowY = rowsTop;
         for (int i = 0; i < memberRows.size(); i++) {
             SimpleRow row = memberRows.get(i);
             row.setX(left);

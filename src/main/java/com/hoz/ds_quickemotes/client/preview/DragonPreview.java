@@ -178,6 +178,10 @@ public final class DragonPreview {
         }
         lastAnimationResource = animationResource;
 
+        // 所在屏幕（编辑器）可能已经先画了半透明底板/面板，其深度写入会挡住 z=-200 的龙；
+        // 渲染前清一次深度，保证预览龙能覆盖在这些底色之上；渲染后再清一次保护后续 UI。
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, false);
+
         Lighting.setupForEntityInInventory();
         EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         dispatcher.setRenderShadow(false);

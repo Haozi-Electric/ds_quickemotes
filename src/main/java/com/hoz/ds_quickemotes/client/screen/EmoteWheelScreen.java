@@ -181,7 +181,7 @@ public class EmoteWheelScreen extends Screen {
 
         // 第二行：完整轮盘把编辑按钮对半切开，右半是「存为组合」；快捷轮盘保持整条
         boolean splitEdit = mode == WheelMode.FULL;
-        int saveGap = 6;
+        int saveGap = gap;   // 与第一行控件间隙等宽
         int editWidth = splitEdit ? (rowWidth - saveGap) / 2 : rowWidth;
         int secondRowX = width / 2 - rowWidth / 2;
         int secondRowY = rowY + itemHeight + gap;
