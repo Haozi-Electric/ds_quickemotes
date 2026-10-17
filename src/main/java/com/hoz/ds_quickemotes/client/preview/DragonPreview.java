@@ -22,6 +22,8 @@ import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.RawAnimation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +36,8 @@ import java.util.Optional;
  *   持真玩家的 DragonStateHandler；移动数据为假玩家默认值 → 不受摄像机/姿态污染；
  * - useVisualScale + scale=1.0 → 固定基础体型；
  * - overrideUUIDWithLocalPlayerForTextureFetch=true → 贴图解析走真玩家（保留自定义皮肤）；
- * - 标准控制器栈照常运行（getPlayer() 返回假玩家）；悬停目标以静音副本应用。
+ * - 预览专用 main 控制器强制播放模型 idle（有非 blend 表情时让位），站桩不占表情槽；
+ *   其余表情控制器照常运行（getPlayer() 返回假玩家）；悬停目标以静音副本应用。
  * 交互：预览区内左键拖拽旋转、右键拖拽平移（滚轮留给翻页）。
  */
 public final class DragonPreview {
@@ -44,13 +47,11 @@ public final class DragonPreview {
     private static final float DEFAULT_PITCH = -2.737381f;
 
     /**
-     * 站桩姿势 = 引入的 idle 表情（与 DS 龙编辑器「Idle 展示」同款原理：按名字强制播放模型的标准 idle）。
-     * 附属模型只在编辑器的这条路径上保证是标准站桩；标准控制器栈会因姿态拟合等判定在部分模型上
-     * 选到别的动画（如 canPoseFit(STANDING) 失败走 SNEAK），不能作为预览的站桩来源。
+     * 预览专用 main 控制器的站桩动画（与 DS 龙编辑器「Idle 展示」同款原理：按名字强制播放模型的标准 idle）。
+     * 附属模型的标准控制器栈会因姿态拟合等判定在部分模型上选到别的动画，不能作为预览的站桩来源；
+     * 这里替换 main 控制器，不占 DS 的 4 个表情槽，4 成员组合可以完整应用。
      */
-    // translationOverride 必须是 Optional（DS 的 SyncEmote 编码对 null 会直接 NPE）
-    private static final DragonEmote IDLE_EMOTE = new DragonEmote("idle", Optional.empty(), DragonEmote.DEFAULT_SPEED,
-            DragonEmote.NO_DURATION, true, false, false, false, false, false, Optional.empty());
+    private static final RawAnimation IDLE_RAW = RawAnimation.begin().thenLoop("idle");
 
     /** DS DragonEntity.MAX_EMOTES = 4（私有常量）；表情控制器名为 "emote_" + slot */
     private static final int EMOTE_SLOTS = 4;
@@ -103,22 +104,9 @@ public final class DragonPreview {
             return;
         }
 
-        // 站桩 = 标准 idle 表情；悬停目标自身含非 blend 时由它摆姿势（DS 互斥规则下两者不能共存），
-        // 目标全为 blend 时叠加在站桩上（与轮盘真实应用语义一致）。
-        boolean hasNonBlend = false;
-        for (DragonEmote emote : realEmotes) {
-            if (!emote.blend()) {
-                hasNonBlend = true;
-                break;
-            }
-        }
-
-        // DS 只有 4 个表情槽：目标本身已占满时再塞 idle 会成为第 5 个，被 beginPlayingEmote
-        // 直接丢弃，预览就与实际应用不一致（且丢的是中栏最下面那个成员）。
-        List<DragonEmote> desired = new ArrayList<>(realEmotes.size() + 1);
-        if (!hasNonBlend && realEmotes.size() < EMOTE_SLOTS) {
-            desired.add(IDLE_EMOTE);
-        }
+        // 站桩由预览专用 main 控制器保证（见 ensure），不占用表情槽；这里只应用目标成员，
+        // 顺序与组合成员（轮盘实际应用顺序）一致，4 个成员可完整占满 4 槽。
+        List<DragonEmote> desired = new ArrayList<>(realEmotes.size());
         for (DragonEmote emote : realEmotes) {
             desired.add(silentCopy(emote));
         }
@@ -168,8 +156,12 @@ public final class DragonPreview {
         // 控制器里旧模型的播放记录会让"重新应用 idle"被静默吞掉、继续用旧动画对象套新骨架（错误拼接）。
         // 检测资源变化并在渲染前强制重应用 + 解锁去重（本帧 predicate 即生效）
         ResourceLocation animationResource = DragonSurvivalClient.DRAGON_MODEL.getAnimationResource(dragon);
-        if (lastAnimationResource != null && !lastAnimationResource.equals(animationResource) && !currentTarget.isEmpty()) {
-            reapplyTarget();
+        if (lastAnimationResource != null && !lastAnimationResource.equals(animationResource)) {
+            if (!currentTarget.isEmpty()) {
+                reapplyTarget();
+            } else if (dragon.mainAnimationController != null) {
+                dragon.mainAnimationController.forceAnimationReset();
+            }
         }
         lastAnimationResource = animationResource;
 
@@ -230,6 +222,24 @@ public final class DragonPreview {
                 // +200 与 DS 一致，避免负 tick 导致 T-pose。
                 return realtimeAnimationClock + 200;
             }
+
+            @Override
+            public void registerControllers(final AnimatableManager.ControllerRegistrar controllers) {
+                super.registerControllers(controllers);
+                // 替换标准 main：预览始终以模型的 idle 站桩；有非 blend 表情在播时让位（与 DS 主谓词一致）。
+                // 这样站桩不占 4 个表情槽，4 成员组合可以按顺序完整应用；也不再受附属模型姿态拟合影响。
+                controllers.remove("main");
+                AnimationController<DragonEntity> idleMain = new AnimationController<>(this, "main", 2, state -> {
+                    for (DragonEmote emote : getCurrentlyPlayingEmotes()) {
+                        if (emote != null && !emote.blend()) {
+                            return PlayState.STOP;
+                        }
+                    }
+                    return state.setAndContinue(IDLE_RAW);
+                });
+                mainAnimationController = idleMain;
+                controllers.controllers().add(0, idleMain);
+            }
         };
         // 必须设置：标准 predicate 会做 DRAGONS_JUMPING.getOrDefault(playerId, ...)，
         // ConcurrentHashMap 不接受 null 键（DS 自家假龙因覆盖控制器而不受影响）。
@@ -263,6 +273,9 @@ public final class DragonPreview {
         }
         for (DragonEmote emote : currentTarget) {
             dragon.beginPlayingEmote(emote);
+        }
+        if (dragon.mainAnimationController != null) {
+            dragon.mainAnimationController.forceAnimationReset();
         }
         armEmoteControllers();
     }
