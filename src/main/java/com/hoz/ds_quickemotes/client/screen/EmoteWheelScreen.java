@@ -46,7 +46,6 @@ public class EmoteWheelScreen extends Screen {
     private static final int TOP_RESERVE = 42;
     /** 轮盘下方预留：页码 + 两行工具控件（26 + 18 + 3 + 18 + 余量） */
     private static final int BOTTOM_RESERVE = 72;
-    private static final String CANCEL_LABEL = "取消所有表情";
     /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
     private static final int EDIT_BUTTON_WIDTH = 120;
 
@@ -530,11 +529,12 @@ public class EmoteWheelScreen extends Screen {
         // 每页扇区数可能不同所以几何也要淡化）；半径随开屏动画缩放，楔形高亮由动画状态驱动
         float pageBlend = WheelAnim.easeOutCubic(Mth.clamp((now - pageT0) / WheelAnim.PAGE_MS, 0f, 1f));
         if (prevPageSlots != null && pageBlend < 0.999f) {
+            // 旧页布局是冻结快照，排版决策按 1.0 基准（不会随开屏动画跳变）
             WheelRenderer.render(graphics, prevPageLayout, centerX, centerY, prevPageSlots, labelStyle,
-                    labelLeftBound, labelRightBound, openAlpha * (1f - pageBlend), 0f, 0f, 0f);
+                    labelLeftBound, labelRightBound, openAlpha * (1f - pageBlend), 1f, 0f, 0f, 0f);
         }
         WheelRenderer.render(graphics, visualLayout(), centerX, centerY, slots, labelStyle,
-                labelLeftBound, labelRightBound, openAlpha * pageBlend, hoverPosDeg, hoverAlpha, redness);
+                labelLeftBound, labelRightBound, openAlpha * pageBlend, openScale, hoverPosDeg, hoverAlpha, redness);
 
         // 顶部悬停名称（放大；冷却期内保持，与高亮同步淡入淡出；
         // 淡出期间沿用最后文本——随 display 归零清空会硬消失，淡出 alpha 还没走完）
@@ -969,7 +969,8 @@ public class EmoteWheelScreen extends Screen {
     /** 由动画状态构建渲染槽位（指示灯颜色/强度/标签放大已由 updateAnimations 逐帧平滑） */
     private List<WheelRenderer.Slot> buildSlots(final WheelLayout layout, final List<WheelEntry> entries) {
         List<WheelRenderer.Slot> slots = new ArrayList<>(layout.sectorCount());
-        slots.add(new WheelRenderer.Slot(CANCEL_LABEL, 0, 0f, labelGrowArr[WheelLayout.CANCEL_SECTOR]));
+        slots.add(new WheelRenderer.Slot(Component.translatable("ds_quickemotes.wheel.cancel_all").getString(),
+                0, 0f, labelGrowArr[WheelLayout.CANCEL_SECTOR]));
 
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
             int index = sector - 1;

@@ -162,14 +162,8 @@ public class ComboEditorScreen extends Screen {
         if (speciesId == null) {
             return;
         }
-        // 微软资源管理器式的自动后缀：基础名 → 基础名1 → 基础名2 …（取第一个未占用的，不加括号）
-        String name = Component.translatable("ds_quickemotes.editor.new_combo_base").getString();
-        int suffix = 1;
-        while (isNameTaken(name)) {
-            name = Component.translatable("ds_quickemotes.editor.new_combo_suffix", suffix).getString();
-            suffix++;
-        }
-        combos.add(new EmoteCombo(name, List.of()));
+        // 新组合默认留空名：单表情组合会自动以该表情命名（组合列表与轮盘同一套兜底规则）
+        combos.add(new EmoteCombo("", List.of()));
         selected = combos.size() - 1;
         rebuildRows();
         scrollGoal = Math.max(0f, combos.size() * ROW_HEIGHT - contentHeight());   // 新行滚入视野
@@ -312,15 +306,6 @@ public class ComboEditorScreen extends Screen {
         float maxLibraryScroll = Math.max(0f, libraryRows.size() * ROW_HEIGHT - contentHeight());
         libraryScrollGoal = Mth.clamp(libraryScrollGoal, 0f, maxLibraryScroll);
         libraryScroll = Mth.clamp(libraryScroll, 0f, maxLibraryScroll);
-    }
-
-    private boolean isNameTaken(final String name) {
-        for (EmoteCombo combo : combos) {
-            if (combo.name().equals(name)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 悬停属性行：与轮盘属性面板同源（不含使用中/强制循环状态行），每个元素一行 */

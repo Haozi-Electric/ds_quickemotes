@@ -50,7 +50,7 @@ public final class WheelRenderer {
     private static final float TEXT_MIN_SCALE = 0.4f;
     private static final float TEXT_MAX_SCALE = 1.5f;
     /** 达到该缩放即视为「够读」，不再尝试更多行 */
-    private static final float TEXT_COMFORT_SCALE = 0.8f;
+    private static final float TEXT_COMFORT_SCALE = 0.9f;
     private static final int TEXT_MAX_LINES = 3;
     /** 断行拆进词中间时的代价（让拆行优先落在词与词之间） */
     private static final double TEXT_BREAK_PENALTY = 8;
@@ -74,7 +74,8 @@ public final class WheelRenderer {
     public static void render(final GuiGraphics graphics, final WheelLayout layout, final int centerX, final int centerY,
                               final List<Slot> slots, final QuickEmotesConfig.LabelStyle labelStyle,
                               final int labelLeftBound, final int labelRightBound, final float alpha,
-                              final float hoverPosDeg, final float hoverAlpha, final float hoverRedness) {
+                              final float geometryScale, final float hoverPosDeg, final float hoverAlpha,
+                              final float hoverRedness) {
         if (alpha <= 0.004f) {
             return;
         }
@@ -145,7 +146,7 @@ public final class WheelRenderer {
                 drawFloatingLabel(graphics, layout, centerX, centerY, sector, label, labelLeftBound, labelRightBound,
                         textColor, slots.get(sector).labelGrow());
             } else {
-                drawSectorText(graphics, layout, centerX, centerY, sector, label, textColor);
+                drawSectorText(graphics, layout, centerX, centerY, sector, label, textColor, geometryScale);
             }
         }
     }
@@ -273,12 +274,13 @@ public final class WheelRenderer {
      * 径向文字：
      * 依次尝试 1→2→3 行——拆行时最小化「最长行宽度」并优先在词间断行；
      * 行数增加后若字号达到「够读」阈值即停止，最终取所有可行候选中字号最大者；
-     * 候选还需通过切向堆叠空间检查（行数×行高×字号 不超过该扇区内端弦长）。
+     * 候选还需通过切向堆叠空间检查（行数×行高×字号 不超过扇区内端弦长）。
      * 右半圈（|中心角|<90°）从内向外读、正立；左半圈整体旋转 180°，从外向内读。
      */
     private static void drawSectorText(final GuiGraphics graphics, final WheelLayout layout,
                                        final int centerX, final int centerY,
-                                       final int sector, final String label, final int textColor) {
+                                       final int sector, final String label, final int textColor,
+                                       final float geometryScale) {
         Font font = Minecraft.getInstance().font;
         double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
         boolean flipped = Math.cos(centerRad) < 0;
@@ -290,9 +292,11 @@ public final class WheelRenderer {
             return;
         }
 
-        FittedText fitted = fitText(font, label, available, innerRadius, layout.sectorDegrees());
+        // 排版决策用名义几何（开/关屏动画缩放半径时，行数与字号不跳变），绘制时再乘回动画缩放
+        float fitFactor = Math.max(geometryScale, 0.05f);
+        FittedText fitted = fitText(font, label, available / fitFactor, innerRadius / fitFactor, layout.sectorDegrees());
         List<String> lines = fitted.lines();
-        float scale = fitted.scale();
+        float scale = fitted.scale() * fitFactor;
         double blockHeight = lines.size() * font.lineHeight * scale;
 
         PoseStack pose = graphics.pose();
@@ -339,7 +343,7 @@ public final class WheelRenderer {
 
             float scale = (float) Mth.clamp(available / widest, TEXT_MIN_SCALE, TEXT_MAX_SCALE);
 
-            // 切向堆叠空间检查（按内端弦长近似）；
+            // 切向堆叠空间检查（按内端弦长：扇区内缘最窄处，行堆叠不能越过相邻扇区）；
             // 扇区数=1（空轮盘）时角度为 360°，sin(180°)=0 会让弦长退化为 0 → 钳到 ≤180°
             double chordDegrees = Math.min(sectorDegrees, 180.0);
             double chord = 2 * innerRadius * Math.sin(Math.toRadians(chordDegrees) / 2);
