@@ -407,7 +407,7 @@ public final class WheelRenderer {
         for (int k = 1; k <= lineCount; k++) {
             for (int end = k; end <= length; end++) {
                 for (int start = k - 1; start < end; start++) {
-                    if (best[k - 1][start] == Double.MAX_VALUE) {
+                    if (best[k - 1][start] == Double.MAX_VALUE || !canBreakAt(text, start)) {
                         continue;
                     }
 
@@ -440,10 +440,33 @@ public final class WheelRenderer {
         return lines;
     }
 
-    /** 切点两侧都不是空格（即拆进了词中间）时施加惩罚，让断行优先落在词间 */
+    /** 只在词间（空格）或 CJK 字符间断行；拉丁单词内部禁止切开。 */
+    private static boolean canBreakAt(final String text, final int index) {
+        if (index <= 0 || index >= text.length()) {
+            return true;
+        }
+        char before = text.charAt(index - 1);
+        char after = text.charAt(index);
+        if (before == ' ' || after == ' ') {
+            return true;
+        }
+        return isCjk(before) || isCjk(after);
+    }
+
+    private static boolean isCjk(final char c) {
+        return switch (Character.UnicodeScript.of(c)) {
+            case HAN, HIRAGANA, KATAKANA, HANGUL -> true;
+            default -> false;
+        };
+    }
+
+    /** 空格断行无惩罚；CJK 字符间断行有小惩罚，让词间断行优先 */
     private static double breakPenalty(final String text, final int cutIndex) {
-        boolean insideWord = cutIndex > 0 && cutIndex < text.length()
-                && text.charAt(cutIndex - 1) != ' ' && text.charAt(cutIndex) != ' ';
-        return insideWord ? TEXT_BREAK_PENALTY : 0;
+        if (cutIndex <= 0 || cutIndex >= text.length()) {
+            return 0;
+        }
+        char before = text.charAt(cutIndex - 1);
+        char after = text.charAt(cutIndex);
+        return (before == ' ' || after == ' ') ? 0 : TEXT_BREAK_PENALTY;
     }
 }
