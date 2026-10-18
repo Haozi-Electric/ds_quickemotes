@@ -137,6 +137,6 @@ public final class ForceLoop {
     }
 
     private static String keyOf(final List<DragonEmote> emotes) {
-        return emotes.stream().map(DragonEmote::key).sorted().distinct().collect(Collectors.joining(" "));
+        return emotes.stream().map(DragonEmote::key).sorted().distinct().collect(Collectors.joining("\u0000"));
     }
 }

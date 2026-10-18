@@ -1,6 +1,7 @@
 package com.hoz.ds_quickemotes.combo;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 一个自定义表情组合：名称 + 组内表情 key 列表。
@@ -10,7 +11,8 @@ import java.util.List;
 public record EmoteCombo(String name, List<String> emotes) {
     public EmoteCombo {
         name = name == null ? "" : name;
-        emotes = emotes == null ? List.of() : List.copyOf(emotes);
+        // 损坏的 JSON 可能含 null 成员（List.copyOf 会抛 NPE）
+        emotes = emotes == null ? List.of() : emotes.stream().filter(Objects::nonNull).toList();
     }
 
     public List<String> emoteKeys() {

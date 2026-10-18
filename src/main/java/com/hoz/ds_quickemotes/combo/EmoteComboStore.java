@@ -2,7 +2,6 @@ package com.hoz.ds_quickemotes.combo;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonSyntaxException;
 import com.hoz.ds_quickemotes.DragonSurvivalQuickEmotes;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.loading.FMLPaths;
@@ -10,8 +9,10 @@ import net.neoforged.fml.loading.FMLPaths;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,13 +47,25 @@ public final class EmoteComboStore {
         }
 
         Path file = fileFor(speciesId);
+        // 先写临时文件再原子替换，避免写到一半崩溃留下截断的 JSON
+        Path temp = file.resolveSibling(file.getFileName().toString() + ".tmp");
         try {
             Files.createDirectories(file.getParent());
-            try (Writer writer = Files.newBufferedWriter(file)) {
+            try (Writer writer = Files.newBufferedWriter(temp)) {
                 GSON.toJson(new ComboFile(combos), writer);
+            }
+            try {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException exception) {
             DragonSurvivalQuickEmotes.LOGGER.error("无法写入表情组合文件 [{}]", file, exception);
+            try {
+                Files.deleteIfExists(temp);
+            } catch (IOException ignored) {
+                // 临时文件清理失败不影响主流程
+            }
         }
     }
 
@@ -65,17 +78,36 @@ public final class EmoteComboStore {
 
         try (Reader reader = Files.newBufferedReader(file)) {
             ComboFile parsed = GSON.fromJson(reader, ComboFile.class);
-            return parsed != null && parsed.combos != null ? new ArrayList<>(parsed.combos) : new ArrayList<>();
-        } catch (IOException | JsonSyntaxException exception) {
+            if (parsed == null || parsed.combos == null) {
+                return new ArrayList<>();
+            }
+            List<EmoteCombo> combos = new ArrayList<>(parsed.combos.size());
+            for (EmoteCombo combo : parsed.combos) {
+                if (combo != null) {
+                    combos.add(combo);
+                }
+            }
+            return combos;
+        } catch (IOException | RuntimeException exception) {
             DragonSurvivalQuickEmotes.LOGGER.warn("表情组合文件读取失败 [{}]，按空列表处理", file, exception);
             return new ArrayList<>();
         }
     }
 
     private static Path fileFor(final ResourceLocation speciesId) {
-        return FMLPaths.GAMEDIR.get().resolve(ROOT)
-                .resolve(speciesId.getNamespace())
-                .resolve(speciesId.getPath() + ".json");
+        Path base = FMLPaths.GAMEDIR.get().resolve(ROOT).normalize();
+        Path file = base.resolve(speciesId.getNamespace())
+                .resolve(speciesId.getPath() + ".json").normalize();
+        if (file.startsWith(base)) {
+            return file;
+        }
+
+        // ResourceLocation 的 path 允许 '/' 与 '.'，含 ".." 时会越出组合目录；越界时回退为扁平文件名
+        StringBuilder safe = new StringBuilder();
+        for (char c : speciesId.getPath().toCharArray()) {
+            safe.append(Character.isLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        }
+        return base.resolve(speciesId.getNamespace()).resolve(safe + ".json");
     }
 
     private record ComboFile(List<EmoteCombo> combos) { }

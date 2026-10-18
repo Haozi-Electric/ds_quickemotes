@@ -109,6 +109,8 @@ public class EmoteWheelScreen extends Screen {
     private static final long PAGE_NONE = -1_000_000_000L;
     private long pageT0 = PAGE_NONE;
     private WheelLayout prevPageLayout;
+    /** 旧页快照对应的开屏缩放（用于还原名义排版基准） */
+    private float prevPageScale = 1f;
     private List<WheelRenderer.Slot> prevPageSlots;
     /** 翻页后楔形直接吸附目标角度（扇区数变化时角度语义已变，滑动会晕） */
     private boolean snapWedge;
@@ -588,9 +590,9 @@ public class EmoteWheelScreen extends Screen {
         // 每页扇区数可能不同所以几何也要淡化）；半径随开屏动画缩放，楔形高亮由动画状态驱动
         float pageBlend = WheelAnim.easeOutCubic(Mth.clamp((now - pageT0) / WheelAnim.PAGE_MS, 0f, 1f));
         if (prevPageSlots != null && pageBlend < 0.999f) {
-            // 旧页布局是冻结快照，排版决策按 1.0 基准（不会随开屏动画跳变）
+            // 旧页快照冻结在翻页瞬间的视觉尺寸；传入同一缩放以还原名义排版基准
             WheelRenderer.render(graphics, prevPageLayout, centerX, centerY, prevPageSlots, labelStyle,
-                    labelLeftBound, labelRightBound, openAlpha * (1f - pageBlend), 1f, 0f, 0f, 0f);
+                    labelLeftBound, labelRightBound, openAlpha * (1f - pageBlend), prevPageScale, 0f, 0f, 0f);
         }
         WheelRenderer.render(graphics, visualLayout(), centerX, centerY, slots, labelStyle,
                 labelLeftBound, labelRightBound, openAlpha * pageBlend, openScale, hoverPosDeg, hoverAlpha, redness);
@@ -847,6 +849,7 @@ public class EmoteWheelScreen extends Screen {
             if (next != page) {
                 // 捕获旧页快照（几何 + 槽位动画值）用于 120ms 交叉淡化；楔形翻页后吸附目标
                 prevPageLayout = visualLayout();
+                prevPageScale = openScale;
                 prevPageSlots = buildSlots(currentLayout(), currentEntries());
                 pageT0 = Util.getMillis();
                 snapWedge = true;

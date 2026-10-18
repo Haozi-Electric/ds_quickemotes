@@ -48,9 +48,9 @@ public final class WheelRenderer {
 
     private static final int TEXT_COLOR = 0xFFFFFFFF;
     private static final float TEXT_MIN_SCALE = 0.4f;
-    private static final float TEXT_MAX_SCALE = 1.5f;
+    private static final float TEXT_MAX_SCALE = 1.2f;
     /** 达到该缩放即视为「够读」，不再尝试更多行 */
-    private static final float TEXT_COMFORT_SCALE = 1.0f;
+    private static final float TEXT_COMFORT_SCALE = 0.9f;
     private static final int TEXT_MAX_LINES = 3;
     /** 断行拆进词中间时的代价（让拆行优先落在词与词之间） */
     private static final double TEXT_BREAK_PENALTY = 8;
@@ -313,6 +313,16 @@ public final class WheelRenderer {
 
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
+
+            // 截断判定用名义几何（与 fitText 一致），避免开/关屏动画期间正常标签短暂省略
+            if (font.width(line) * fitted.scale() > nominalAvailable + 1.0e-3) {
+                String ellipsis = "…";
+                int maxWidth = (int) Math.floor(nominalAvailable / fitted.scale()) - font.width(ellipsis);
+                if (maxWidth > 0) {
+                    line = font.plainSubstrByWidth(line, maxWidth) + ellipsis;
+                }
+            }
+
             double lineWidth = font.width(line) * scale;
             double halfGap = (available - lineWidth) / 2.0;
 

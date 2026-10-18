@@ -24,6 +24,7 @@
   "ds_quickemotes.configuration.wheel.previewLock.tooltip": "鼠标移出扇区后保持最后的预览表情；悬停「取消所有表情」扇区可复位为站桩表情",
   "ds_quickemotes.configuration.editor": "组合编辑器",
   "ds_quickemotes.configuration.editor.button": "组合编辑器",
+  "ds_quickemotes.configuration.editor.tooltip": "组合编辑器相关选项",
   "ds_quickemotes.configuration.editor.previewLock": "编辑器预览锁定",
   "ds_quickemotes.configuration.editor.previewLock.tooltip": "鼠标移走后保持预览",
 

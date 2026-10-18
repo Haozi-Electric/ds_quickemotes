@@ -34,6 +34,10 @@ public final class DSEmoteBridge {
 
     /** 玩家当前身体（body）对应的表情列表；挂在数据包注册表上，客户端已同步 */
     public static List<DragonEmote> emotesOf(final Player player) {
+        // 非龙状态下 body() 为 null
+        if (!isDragon(player)) {
+            return List.of();
+        }
         DragonStateHandler handler = DragonStateProvider.getData(player);
         return handler.body().value().emotes().value().emotes();
     }
