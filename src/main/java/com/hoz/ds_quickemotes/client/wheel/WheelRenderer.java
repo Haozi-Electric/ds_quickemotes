@@ -292,9 +292,16 @@ public final class WheelRenderer {
             return;
         }
 
-        // 排版决策用名义几何（开/关屏动画缩放半径时，行数与字号不跳变），绘制时再乘回动画缩放
+        // 排版决策用名义几何（开/关屏动画缩放半径时，行数与字号不跳变），绘制时再乘回动画缩放。
+        // 注意：TEXT_PADDING 是固定值，不能跟着半径一起除以缩放，否则名义可用宽度会随动画漂移。
         float fitFactor = Math.max(geometryScale, 0.05f);
-        FittedText fitted = fitText(font, label, available / fitFactor, innerRadius / fitFactor, layout.sectorDegrees());
+        double nominalInner = layout.centerHoleRadius() / fitFactor + TEXT_PADDING;
+        double nominalOuter = layout.bandInnerRadius() / fitFactor - TEXT_PADDING;
+        double nominalAvailable = nominalOuter - nominalInner;
+        if (nominalAvailable <= 0) {
+            return;
+        }
+        FittedText fitted = fitText(font, label, nominalAvailable, nominalInner, layout.sectorDegrees());
         List<String> lines = fitted.lines();
         float scale = fitted.scale() * fitFactor;
         double blockHeight = lines.size() * font.lineHeight * scale;
@@ -329,6 +336,9 @@ public final class WheelRenderer {
     private static FittedText fitText(final Font font, final String label, final double available,
                                       final double innerRadius, final double sectorDegrees) {
         FittedText best = null;
+        // 含空白的短语优先尝试换行：不同字体（如 ModernUI 的 TTF）字宽不同，单行可能刚好达到
+        // 舒适阈值而跳过换行，导致同一名字在不同字体下排版不一致。单行已达最大字号时仍不拆。
+        boolean preferWrap = label.chars().anyMatch(Character::isWhitespace);
 
         for (int lineCount = 1; lineCount <= TEXT_MAX_LINES; lineCount++) {
             List<String> lines = splitBalanced(font, label, lineCount);
@@ -355,7 +365,11 @@ public final class WheelRenderer {
                 best = new FittedText(lines, scale);
             }
 
-            if (scale >= TEXT_COMFORT_SCALE) {
+            if (scale >= TEXT_MAX_SCALE) {
+                break; // 已到最大字号，不需要再拆
+            }
+            // 含空白的短语至少尝试一次换行，避免不同字体字宽差异导致排版不一致
+            if ((!preferWrap || lineCount > 1) && scale >= TEXT_COMFORT_SCALE) {
                 break; // 已经够读了
             }
         }
