@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[1,)"
+loaderVersion="[3,)"
 license="MIT"
 
 [[mods]]
@@ -13,31 +13,31 @@ A client-side emote radial menu for Dragon Survival.
 为龙之生存添加了一个纯客户端侧的快速表情轮盘
 '''
 
-# NeoForge 下限对齐 Dragon Survival 自己的下限（[21.1.186,)）
+# 与 Dragon Survival 26.1.2 的依赖下限对齐
 [[dependencies.ds_quickemotes]]
     modId="neoforge"
     type="required"
-    versionRange="[21.1.186,)"
+    versionRange="[26.1.2.78,)"
     ordering="NONE"
     side="BOTH"
 
 [[dependencies.ds_quickemotes]]
     modId="minecraft"
     type="required"
-    versionRange="[1.21.1]"
+    versionRange="[26.1.2]"
     ordering="NONE"
     side="BOTH"
 
 [[dependencies.ds_quickemotes]]
     modId="dragonsurvival"
     type="required"
-    versionRange="[2.0.54,)"
+    versionRange="[2.1.4-beta,)"
     ordering="AFTER"
     side="CLIENT"
 
 [[dependencies.ds_quickemotes]]
     modId="geckolib"
     type="required"
-    versionRange="[4.6,)"
+    versionRange="[5.5.2,)"
     ordering="NONE"
     side="CLIENT"
