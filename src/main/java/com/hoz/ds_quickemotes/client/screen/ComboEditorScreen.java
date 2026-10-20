@@ -70,6 +70,10 @@ public class ComboEditorScreen extends Screen {
     private int dragonTop;
     private int dragonBottom;
     private boolean previewVisible;
+    /** 模型脚底锚点/当前缩放（上一帧渲染值，用于模型命中判定） */
+    private int previewAnchorX;
+    private int previewAnchorY;
+    private float previewScale;
 
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
@@ -126,7 +130,6 @@ public class ComboEditorScreen extends Screen {
 
         // 中栏：成员面板缩短（仍完整容纳 4 成员），输入框随底边上移，空出的下方整块留给预览龙。
         // 成员面板 + 输入框 + 预览框的底边与左右栏对齐，整体组成一个矩形。
-        DragonPreview.resetPan();
         memberPanelBottom = panelTop + MEMBER_PANEL_HEIGHT;
         inputY = memberPanelBottom + STACK_GAP;
         inputBottom = inputY + NAME_ROW_HEIGHT;
@@ -190,6 +193,10 @@ public class ComboEditorScreen extends Screen {
     public void removed() {
         // 未点击「完成」的编辑一律丢弃（取消 / Esc 同语义）
         DSEmoteBridge.restoreEmoteKeybinds();
+
+        // 每次关闭界面都把预览的朝向/位置恢复默认，避免模型被拖到屏幕外后找不回来
+        DragonPreview.resetView();
+
         super.removed();
     }
 
@@ -471,10 +478,11 @@ public class ComboEditorScreen extends Screen {
         }
 
         // 与轮盘预览同款：开放式绘制，不裁剪；按可用高度收敛缩放，再乘区域内的滚轮缩放系数
-        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
-        int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
+        previewScale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
+        previewAnchorX = columnLeft[1] + COLUMN_WIDTH / 2;
+        previewAnchorY = bottom - 4;
         DragonPreview.setTarget(player, previewTarget);
-        DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
+        DragonPreview.render(graphics, player, partialTick, previewAnchorX, previewAnchorY, previewScale);
     }
 
     /** 组合 → 预览用的表情列表（跳过失效/重复项，顺序与轮盘实际应用一致：组合成员自上而下） */
@@ -655,20 +663,9 @@ public class ComboEditorScreen extends Screen {
             return true;
         }
 
-        // 预览区内：左键开始旋转、右键开始平移（与轮盘同款）
-        if (previewVisible
-                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                && inPreviewArea(mouseX, mouseY)) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                draggingRotate = true;
-            } else {
-                draggingPan = true;
-            }
-            return true;
-        }
-
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            // 点击会触发 rebuildRows 重建列表，命中后必须立即返回，避免并发修改
+            // 点击会触发 rebuildRows 重建列表，命中后必须立即返回，避免并发修改。
+            // 列表行优先于预览拖拽（重叠时拖拽优先级最低）。
             if (overColumn(0, mouseX, mouseY)) {
                 for (SimpleRow row : comboRows) {
                     if (row.mouseClicked(mouseX, mouseY, button)) {
@@ -689,6 +686,18 @@ public class ComboEditorScreen extends Screen {
                 }
             }
         }
+
+        // 模型上按下：左键开始旋转、右键开始平移；命中区随模型平移，可拖到屏幕任意位置
+        if (previewVisible
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && DragonPreview.isMouseOverModel(previewAnchorX, previewAnchorY, previewScale, mouseX, mouseY)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                draggingRotate = true;
+            } else {
+                draggingPan = true;
+            }
+            return true;
+        }
         return false;
     }
 
@@ -700,9 +709,8 @@ public class ComboEditorScreen extends Screen {
             return true;
         }
         if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            // 预览区内右键拖拽 = 平移（限制在预览区范围内）
-            DragonPreview.addPan(dragX, dragY,
-                    COLUMN_WIDTH / 2.0, (dragonBottom - dragonTop) / 2.0);
+            // 右键拖拽 = 平移（不限制边界，可拖到屏幕任意位置）
+            DragonPreview.addPan(dragX, dragY);
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);

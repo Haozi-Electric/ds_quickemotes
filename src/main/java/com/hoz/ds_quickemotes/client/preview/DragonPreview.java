@@ -16,7 +16,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Quaternionf;
 import org.lwjgl.opengl.GL11;
@@ -38,7 +37,8 @@ import java.util.Optional;
  * - overrideUUIDWithLocalPlayerForTextureFetch=true → 贴图解析走真玩家（保留自定义皮肤）；
  * - 预览专用 main 控制器强制播放模型 idle（有非 blend 表情时让位），站桩不占表情槽；
  *   其余表情控制器照常运行（getPlayer() 返回假玩家）；悬停目标以静音副本应用。
- * 交互：预览区内左键拖拽旋转、右键拖拽平移（滚轮留给翻页）。
+ * 交互：鼠标在模型上左键拖拽旋转、右键拖拽平移，可拖到屏幕任意位置；
+ * 关闭轮盘/编辑器时恢复默认朝向与位置（滚轮留给翻页）。
  */
 public final class DragonPreview {
     private static final int FAKE_PLAYER_NUMBER = 20;
@@ -84,16 +84,33 @@ public final class DragonPreview {
         pitch += deltaPitch;
     }
 
-    /** 右键拖拽：平移（限制在预览框内，与编辑器一致：滚轮不做缩放） */
-    public static void addPan(final double deltaX, final double deltaY, final double maxX, final double maxY) {
-        panX = Mth.clamp(panX + deltaX, -maxX, maxX);
-        panY = Mth.clamp(panY + deltaY, -maxY, maxY);
+    /** 右键拖拽：平移（不限制边界，允许拖到屏幕任意位置） */
+    public static void addPan(final double deltaX, final double deltaY) {
+        panX += deltaX;
+        panY += deltaY;
     }
 
-    /** 编辑器预览框较小：进入编辑器时把平移归零，避免继承轮盘拖拽造成模型偏出框 */
-    public static void resetPan() {
+    /** 关闭界面时恢复默认视角/位置；也用于避免模型被拖到死区后无法找回 */
+    public static void resetView() {
+        yaw = DEFAULT_YAW;
+        pitch = DEFAULT_PITCH;
         panX = 0;
         panY = 0;
+    }
+
+    /**
+     * 模型在屏幕上的粗略命中区：以脚底锚点为基准，按当前缩放给龙的躯干/翅膀留出包围盒。
+     * 拖拽起点用它判定；其他 UI 元素应在调用前优先消费点击。
+     */
+    public static boolean isMouseOverModel(final int anchorX, final int anchorY, final float scale,
+                                           final double mouseX, final double mouseY) {
+        double centerX = anchorX + panX;
+        double feetY = anchorY + panY;
+        double halfWidth = Math.max(12.0, scale * 2.6);
+        double top = feetY - scale * 4.5;
+        double bottom = feetY + scale * 0.5;
+        return mouseX >= centerX - halfWidth && mouseX <= centerX + halfWidth
+                && mouseY >= top && mouseY <= bottom;
     }
 
     /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按内容去重 */
