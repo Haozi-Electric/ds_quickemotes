@@ -13,6 +13,7 @@ import com.geckolib.animatable.manager.AnimatableManager;
 import com.geckolib.animation.AnimationController;
 import com.geckolib.animation.RawAnimation;
 import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.state.AnimationTest;
 import com.geckolib.renderer.base.GeoRenderState;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
@@ -78,6 +79,10 @@ public final class DragonPreview {
     private static final int PREVIEW_MIN_HEIGHT = 360;
     /** 预览内动画过渡（tick）：切目标/切换表情时平滑，而不是瞬间换姿势 */
     private static final int PREVIEW_TRANSITION_TICKS = 3;
+    /** 每槽是否正在从表情过渡回 idle；过渡完成后停止贡献但保留 idle 姿势 */
+    private static final boolean[] SLOT_SETTLING = new boolean[EMOTE_SLOTS];
+    /** 回到 idle 的过渡时长阈值（秒），略大于 transitionTicks / 20 */
+    private static final double SETTLE_SECONDS = 0.25;
 
     private DragonPreview() { }
 
@@ -210,9 +215,6 @@ public final class DragonPreview {
         }
         lastAnimationResource = animationResource;
 
-        // 本次 setAndContinue 之前决定过渡时长：只有存在真正上一帧姿势时才插过渡
-        updatePreviewTransitionTicks();
-
         EntityRenderState renderState = createRenderState(player, partialTick);
         if (renderState == null) {
             return;
@@ -310,22 +312,27 @@ public final class DragonPreview {
             @Override
             public void registerControllers(final AnimatableManager.ControllerRegistrar controllers) {
                 super.registerControllers(controllers);
-                // 替换标准 main：预览始终以模型的 idle 站桩；有非 blend 表情在播时让位（与 DS 主谓词一致）。
-                // 这样站桩不占 4 个表情槽，4 成员组合可以按顺序完整应用；也不再受附属模型姿态拟合影响。
+
+                // 预览自己接管 main 与 4 个表情槽。GeckoLib 5 的过渡只能从“同一控制器”
+                // 自己的上一段 AnimationPoint 取样；DS 的 emotePredicate 在槽位为空时会 reset，
+                // 姿势被清掉后就只能秒切。这里换成保留上一帧姿势的预览专用控制器。
                 controllers.remove("main");
-                AnimationController<DragonEntity> idleMain = new AnimationController<>("main", 2, state -> {
-                    for (DragonEmote emote : getCurrentlyPlayingEmotes()) {
-                        if (emote != null && !emote.blend()) {
-                            // 必须清掉 idle 的播放记录：否则表情结束时 setAndContinue(IDLE_RAW)
-                            // 会被同名去重吞掉，控制器停在旧时间点，出现“先闪回再到位”
-                            state.controller().reset();
-                            return PlayState.STOP;
-                        }
-                    }
-                    return state.setAndContinue(IDLE_RAW);
-                });
+                for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
+                    controllers.remove("emote_" + slot);
+                }
+
+                AnimationController<DragonEntity> idleMain = new AnimationController<>("main", 2,
+                        state -> previewIdlePredicate(this, state));
                 mainAnimationController = idleMain;
+
+                // 控制器顺序保持 DS 原样：main → emote_0..3 → bite/breath/continuous
                 controllers.controllers().add(0, idleMain);
+                for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
+                    final int finalSlot = slot;
+                    AnimationController<DragonEntity> emoteController = new AnimationController<>("emote_" + slot, 0,
+                            state -> previewEmotePredicate(this, state, finalSlot));
+                    controllers.controllers().add(1 + slot, emoteController);
+                }
             }
         };
         // 必须设置：标准 predicate 会做 DRAGONS_JUMPING.getOrDefault(playerId, ...)，
@@ -337,39 +344,102 @@ public final class DragonPreview {
         lastAnimationResource = null;
         panX = 0;
         panY = 0;
-        updatePreviewTransitionTicks();
+        resetSettling();
+    }
+
+    private static void resetSettling() {
+        for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
+            SLOT_SETTLING[slot] = false;
+        }
     }
 
     /**
-     * GeckoLib 5 的过渡与 4 不同：{@code transitionTicks > 0} 会在新动画前插一个过渡段。
-     * 如果控制器没有上一段动画（刚 reset / 第一次播放 / 槽位刚清空），这个过渡段会
-     * “从新动画首帧插值回站桩”，然后跳回新动画——表现为闪回。
-     * DS 自家 UI 假龙用 {@code wasReset ? 0 : 2} 规避；这里按控制器是否真有上一帧姿势动态选择。
+     * 预览 idle：有非 blend 表情时让位。从 STOP 恢复时不开过渡——GeckoLib 5 在
+     * 没有上一段姿势时会把过渡反向插值回站桩；表情 → idle 的平滑由槽位控制器 settle 完成。
      */
-    private static void updatePreviewTransitionTicks() {
-        if (dragon == null) {
-            return;
-        }
-        AnimatableManager<DragonEntity> manager = dragon.getAnimatableInstanceCache().getManagerForId(dragon.getId());
-        if (manager == null) {
-            return;
-        }
-        for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
-            AnimationController<DragonEntity> controller = manager.getAnimationControllers().get("emote_" + slot);
-            if (controller != null) {
-                controller.setTransitionTicks(hasPreviousPose(controller) ? PREVIEW_TRANSITION_TICKS : 0);
+    private static PlayState previewIdlePredicate(final DragonEntity dragon, final AnimationTest<DragonEntity> state) {
+        for (DragonEmote emote : dragon.getCurrentlyPlayingEmotes()) {
+            if (emote != null && !emote.blend()) {
+                state.controller().reset();
+                return PlayState.STOP;
             }
         }
-        if (dragon.mainAnimationController != null) {
-            dragon.mainAnimationController.setTransitionTicks(
-                    hasPreviousPose(dragon.mainAnimationController) ? PREVIEW_TRANSITION_TICKS : 0);
-        }
+
+        boolean hasPreviousPose = state.controller().getCurrentRawAnimation() != null
+                && state.controller().getCurrentAnimationPoint() != null;
+        state.controller().setTransitionTicks(hasPreviousPose ? PREVIEW_TRANSITION_TICKS : 0);
+        return state.setAndContinue(IDLE_RAW);
     }
 
-    private static boolean hasPreviousPose(final AnimationController<DragonEntity> controller) {
-        return controller.getPlayState() != PlayState.STOP
-                && controller.getCurrentRawAnimation() != null
-                && controller.getCurrentAnimationPoint() != null;
+    /**
+     * 预览表情槽：槽位为空时保留最后一段 AnimationPoint（timelineTime = -1 不贡献姿势），
+     * 下次切换时临时恢复 timelineTime，让 GeckoLib 走“上一段 → 新动画”的正向过渡；
+     * 目标整体为空时，从最后一段表情平滑过渡回 idle，过渡完成后停止贡献但保留 idle 姿势。
+     */
+    private static PlayState previewEmotePredicate(final DragonEntity dragon, final AnimationTest<DragonEntity> state,
+                                                   final int slot) {
+        AnimationController<DragonEntity> controller = state.controller();
+        DragonEmote[] slots = dragon.getCurrentlyPlayingEmotes();
+        DragonEmote emote = slots[slot];
+
+        if (emote != null) {
+            SLOT_SETTLING[slot] = false;
+            controller.setAnimationSpeed(emote.speed());
+            RawAnimation raw = RawAnimation.begin().thenLoop(emote.animationKey());
+
+            boolean sameAnimation = raw.equals(controller.getCurrentRawAnimation());
+            boolean hasPreviousPose = controller.getCurrentRawAnimation() != null
+                    && controller.getCurrentAnimationPoint() != null;
+
+            if (!sameAnimation && hasPreviousPose) {
+                // 停止的控制器保留了 AnimationPoint，但 timelineTime 被压到 -1；
+                // 临时恢复正数，让 setAnimation() 把它记录为 transitionFromPoint。
+                if (controller.getCurrentTimelineTime() < 0) {
+                    controller.setTimelineTime(0.001);
+                }
+                controller.setTransitionTicks(PREVIEW_TRANSITION_TICKS);
+            } else {
+                controller.setTransitionTicks(0);
+            }
+            return state.setAndContinue(raw);
+        }
+
+        // 其它槽还有表情：本槽不参与，保留最后姿势供下次正向过渡
+        boolean otherActive = false;
+        for (int i = 0; i < EMOTE_SLOTS; i++) {
+            if (i != slot && slots[i] != null) {
+                otherActive = true;
+                break;
+            }
+        }
+        if (otherActive) {
+            SLOT_SETTLING[slot] = false;
+            controller.setTimelineTime(-1);
+            return PlayState.STOP;
+        }
+
+        // 目标为空：让该槽从最后的表情平滑回到 idle，过渡结束后停止贡献但保留 idle 姿势
+        if (controller.getCurrentRawAnimation() == null) {
+            // 首次为空：先播一帧 idle，给之后的 idle → 表情切换留下上一帧姿势
+            SLOT_SETTLING[slot] = true;
+            controller.setTransitionTicks(0);
+            return state.setAndContinue(IDLE_RAW);
+        }
+        if (IDLE_RAW.equals(controller.getCurrentRawAnimation())) {
+            if (SLOT_SETTLING[slot] && controller.getCurrentTimelineTime() < SETTLE_SECONDS) {
+                return state.setAndContinue(IDLE_RAW);
+            }
+            SLOT_SETTLING[slot] = false;
+            controller.setTimelineTime(-1);
+            return PlayState.STOP;
+        }
+
+        SLOT_SETTLING[slot] = true;
+        if (controller.getCurrentTimelineTime() < 0) {
+            controller.setTimelineTime(0.001);
+        }
+        controller.setTransitionTicks(PREVIEW_TRANSITION_TICKS);
+        return state.setAndContinue(IDLE_RAW);
     }
 
     /**
@@ -415,6 +485,6 @@ public final class DragonPreview {
                 controller.reset();
             }
         }
-        // reset 后没有可用的上一帧姿势，下一帧的过渡时长会由 updatePreviewTransitionTicks 置 0
+        resetSettling();
     }
 }
