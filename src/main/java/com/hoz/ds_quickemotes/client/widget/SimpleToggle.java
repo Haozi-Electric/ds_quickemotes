@@ -3,13 +3,13 @@ package com.hoz.ds_quickemotes.client.widget;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.client.wheel.WheelRenderer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.ARGB;
 
 import java.util.function.Consumer;
 
@@ -37,7 +37,7 @@ public class SimpleToggle extends FadingWidget {
     }
 
     @Override
-    public void onClick(final double mouseX, final double mouseY) {
+    public void onClick(final MouseButtonEvent event, final boolean doubleClick) {
         checked = !checked;
         onToggle.accept(checked);
     }
@@ -48,13 +48,13 @@ public class SimpleToggle extends FadingWidget {
     }
 
     @Override
-    protected void renderFading(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    protected void renderFading(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         float dt = frameDelta();
         hoverA = WheelAnim.smooth(hoverA, isHovered() ? 1f : 0f, WheelAnim.BUTTON_TAU, dt);
         onA = WheelAnim.smooth(onA, checked ? 1f : 0f, WheelAnim.BUTTON_TAU, dt);
 
         // 与径向模式扇区同款纯色底：激活后平滑变暗
-        int background = FastColor.ARGB32.lerp(onA, WheelRenderer.COLOR_BACKGROUND, WheelRenderer.COLOR_BACKGROUND_ACTIVE);
+        int background = ARGB.srgbLerp(onA, WheelRenderer.COLOR_BACKGROUND, WheelRenderer.COLOR_BACKGROUND_ACTIVE);
         graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), WheelAnim.mulAlpha(background, alpha()));
 
         // 左侧细指示灯（亮黄），激活时渐亮
@@ -63,10 +63,9 @@ public class SimpleToggle extends FadingWidget {
                     WheelAnim.mulAlpha(WheelRenderer.COLOR_INDICATOR, alpha() * onA));
         }
 
-        Font font = Minecraft.getInstance().font;
         // 文字色插值用确定性不透明变体（WheelStyle.TEXT 的 alpha 位为 0，直接 lerp 会意外漂移）
-        int color = FastColor.ARGB32.lerp(Math.max(hoverA, onA), 0xFFD0D0D0, 0xFFFFFFFF);
-        graphics.drawString(font, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2,
+        int color = ARGB.srgbLerp(Math.max(hoverA, onA), 0xFFD0D0D0, 0xFFFFFFFF);
+        graphics.text(Minecraft.getInstance().font, getMessage(), getX() + 8, getY() + (getHeight() - 8) / 2,
                 WheelAnim.mulAlpha(color, alpha()), true);
     }
 

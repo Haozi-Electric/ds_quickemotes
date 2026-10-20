@@ -13,13 +13,14 @@ import com.hoz.ds_quickemotes.client.widget.WheelStyle;
 import com.hoz.ds_quickemotes.combo.EmoteCombo;
 import com.hoz.ds_quickemotes.combo.EmoteComboStore;
 import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
-import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.lwjgl.glfw.GLFW;
@@ -54,7 +55,7 @@ public class ComboEditorScreen extends Screen {
     private final long openedAt = Util.getMillis();
     private long lastFrameMs;
 
-    private ResourceLocation speciesId;
+    private Identifier speciesId;
     private List<EmoteCombo> combos = new ArrayList<>();
     private List<DragonEmote> bodyEmotes = List.of();
     private int selected = -1;
@@ -407,21 +408,19 @@ public class ComboEditorScreen extends Screen {
     // ------------------------------------------------------------ 渲染
 
     @Override
-    public void renderBackground(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
-        // 暗色底由 render() 手动绘制：super.render 的调用顺序在 UI 之后，背景放这里会盖住界面
+    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
+        // 程序化暗色底：世界隐约可见，与轮盘的简约风格一致
+        graphics.fill(0, 0, width, height, 0xD0090A0E);
     }
 
     @Override
-    public void render(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         long now = Util.getMillis();
         float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);
         lastFrameMs = now;
         float openAlpha = WheelAnim.easeOutCubic(Mth.clamp((now - openedAt) / WheelAnim.OPEN_MS, 0f, 1f));
         scroll = WheelAnim.smooth(scroll, scrollGoal, 60f, dt);
         libraryScroll = WheelAnim.smooth(libraryScroll, libraryScrollGoal, 60f, dt);
-
-        // 程序化暗色底：世界隐约可见，与轮盘的简约风格一致
-        graphics.fill(0, 0, width, height, 0xD0090A0E);
 
         // 开放式预览：先画龙（DragonPreview 内部做深度清理），之后再画的 UI 全部覆盖在模型之上
         renderPreview(graphics, minecraft.player, partialTick, openAlpha);
@@ -433,7 +432,7 @@ public class ComboEditorScreen extends Screen {
         }
 
         if (openAlpha > 0.004f) {
-            graphics.drawCenteredString(font, title, width / 2, panelTop - 20,
+            graphics.centeredText(font, title, width / 2, panelTop - 20,
                     WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
         }
 
@@ -448,16 +447,16 @@ public class ComboEditorScreen extends Screen {
             previewTarget = previousPreview;
         }
 
-        super.render(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
         // 原版硬跟随 tooltip（直接按鼠标位置绘制，无延迟/滑动动画；多行用 List）
         if (tooltipHint != null) {
-            graphics.renderTooltip(font, tooltipHint, Optional.empty(), mouseX, mouseY);
+            graphics.setTooltipForNextFrame(font, tooltipHint, Optional.empty(), mouseX, mouseY);
         }
     }
 
     /** 中栏名称框下方预览框内的龙（复用轮盘的 DragonPreview；空间不足时整块隐藏） */
-    private void renderPreview(final GuiGraphics graphics, final Player player,
+    private void renderPreview(final GuiGraphicsExtractor graphics, final Player player,
                                final float partialTick, final float openAlpha) {
         if (player == null || !previewVisible) {
             return;
@@ -470,11 +469,11 @@ public class ComboEditorScreen extends Screen {
             return;
         }
 
-        // 与轮盘预览同款：开放式绘制，不裁剪；按可用高度收敛缩放，再乘区域内的滚轮缩放系数
+        // 与轮盘预览同款：1.21.1 的尺寸公式，再乘区域内的滚轮缩放系数
         float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
-        int centerX = columnLeft[1] + COLUMN_WIDTH / 2;
         DragonPreview.setTarget(player, previewTarget);
-        DragonPreview.render(graphics, player, partialTick, centerX, bottom - 4, scale);
+        DragonPreview.render(graphics, player, partialTick,
+                columnLeft[1], top, columnLeft[1] + COLUMN_WIDTH, bottom, bottom - 4, scale);
     }
 
     /** 组合 → 预览用的表情列表（跳过失效/重复项，顺序与轮盘实际应用一致：组合成员自上而下） */
@@ -489,7 +488,7 @@ public class ComboEditorScreen extends Screen {
         return emotes;
     }
 
-    private void drawPanels(final GuiGraphics graphics, final float openAlpha) {
+    private void drawPanels(final GuiGraphicsExtractor graphics, final float openAlpha) {
         if (openAlpha <= 0.004f) {
             return;
         }
@@ -508,7 +507,7 @@ public class ComboEditorScreen extends Screen {
             // 中栏成员面板缩短：输入框与预览框占用其下方空间
             int columnBottom = i == 1 ? memberPanelBottom : panelBottom;
             WheelStyle.panel(graphics, left, panelTop, right, columnBottom, fill, border);
-            graphics.drawString(font, headers[i], left + PANEL_PADDING, panelTop + 5, headerColor, false);
+            graphics.text(font, headers[i], left + PANEL_PADDING, panelTop + 5, headerColor, false);
             graphics.fill(left + PANEL_PADDING, panelTop + HEADER_HEIGHT, right - PANEL_PADDING, panelTop + HEADER_HEIGHT + 1,
                     WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha * 0.6f));
         }
@@ -520,7 +519,7 @@ public class ComboEditorScreen extends Screen {
         // 预览龙为开放式：不画边框、不裁剪，UI 在其后绘制覆盖模型
     }
 
-    private void drawComboList(final GuiGraphics graphics, final int mouseX, final int mouseY,
+    private void drawComboList(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
                                final float partialTick, final float openAlpha) {
         if (openAlpha <= 0.004f) {
             return;
@@ -530,7 +529,7 @@ public class ComboEditorScreen extends Screen {
         int bottom = contentBottom();
 
         if (combos.isEmpty()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.empty_list"),
+            graphics.text(font, Component.translatable("ds_quickemotes.editor.empty_list"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
@@ -543,7 +542,7 @@ public class ComboEditorScreen extends Screen {
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
-            row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
+            row.extractRenderState(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
             if (inside && row.isHovered()) {
                 previewTarget = emotesOfCombo(combos.get(i));
             }
@@ -552,7 +551,7 @@ public class ComboEditorScreen extends Screen {
         graphics.disableScissor();
     }
 
-    private void drawMembers(final GuiGraphics graphics, final int mouseX, final int mouseY,
+    private void drawMembers(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
                              final float partialTick, final float openAlpha) {
         if (openAlpha <= 0.004f) {
             return;
@@ -563,18 +562,18 @@ public class ComboEditorScreen extends Screen {
         int rowsTop = countY + MEMBER_COUNT_HEIGHT;
 
         if (selected < 0 || selected >= combos.size()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.select_hint"),
+            graphics.text(font, Component.translatable("ds_quickemotes.editor.select_hint"),
                     left, rowsTop, dim, false);
             return;
         }
 
         EmoteCombo combo = combos.get(selected);
-        graphics.drawString(font, Component.translatable("ds_quickemotes.editor.member_count",
+        graphics.text(font, Component.translatable("ds_quickemotes.editor.member_count",
                         combo.emoteKeys().size(), MAX_MEMBERS),
                 left, countY, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
 
         if (memberRows.isEmpty()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.empty_members"),
+            graphics.text(font, Component.translatable("ds_quickemotes.editor.empty_members"),
                     left, rowsTop, dim, false);
             return;
         }
@@ -588,7 +587,7 @@ public class ComboEditorScreen extends Screen {
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
-            row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
+            row.extractRenderState(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
             if (inside && row.isHovered()) {
                 if (row.getHoverHint() != null) {
                     tooltipHint = row.getHoverHint();
@@ -601,7 +600,7 @@ public class ComboEditorScreen extends Screen {
         graphics.disableScissor();
     }
 
-    private void drawLibrary(final GuiGraphics graphics, final int mouseX, final int mouseY,
+    private void drawLibrary(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
                              final float partialTick, final float openAlpha) {
         if (openAlpha <= 0.004f) {
             return;
@@ -611,12 +610,12 @@ public class ComboEditorScreen extends Screen {
         int bottom = contentBottom();
 
         if (bodyEmotes.isEmpty()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.no_body"),
+            graphics.text(font, Component.translatable("ds_quickemotes.editor.no_body"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
         if (libraryRows.isEmpty()) {
-            graphics.drawString(font, Component.translatable("ds_quickemotes.editor.select_hint"),
+            graphics.text(font, Component.translatable("ds_quickemotes.editor.select_hint"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
@@ -629,7 +628,7 @@ public class ComboEditorScreen extends Screen {
             row.setX(left);
             row.setY(rowY);
             row.setAlpha(openAlpha);
-            row.render(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
+            row.extractRenderState(graphics, inside ? mouseX : -1, inside ? mouseY : -1, partialTick);
             if (inside && row.isHovered()) {
                 if (row.getHoverHint() != null) {
                     tooltipHint = row.getHoverHint();
@@ -644,14 +643,17 @@ public class ComboEditorScreen extends Screen {
     // ------------------------------------------------------------ 输入
 
     @Override
-    public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+    public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         // 点击输入框以外的地方 = 失去焦点
         if (nameBox != null && nameBox.isFocused() && !nameBox.isMouseOver(mouseX, mouseY)) {
             nameBox.setFocused(false);
         }
 
         // 底部按钮优先
-        if (super.mouseClicked(mouseX, mouseY, button)) {
+        if (super.mouseClicked(event, doubleClick)) {
             return true;
         }
 
@@ -671,19 +673,19 @@ public class ComboEditorScreen extends Screen {
             // 点击会触发 rebuildRows 重建列表，命中后必须立即返回，避免并发修改
             if (overColumn(0, mouseX, mouseY)) {
                 for (SimpleRow row : comboRows) {
-                    if (row.mouseClicked(mouseX, mouseY, button)) {
+                    if (row.mouseClicked(event, doubleClick)) {
                         return true;
                     }
                 }
             } else if (overColumn(1, mouseX, mouseY)) {
                 for (SimpleRow row : memberRows) {
-                    if (row.mouseClicked(mouseX, mouseY, button)) {
+                    if (row.mouseClicked(event, doubleClick)) {
                         return true;
                     }
                 }
             } else if (overColumn(2, mouseX, mouseY)) {
                 for (SimpleRow row : libraryRows) {
-                    if (row.mouseClicked(mouseX, mouseY, button)) {
+                    if (row.mouseClicked(event, doubleClick)) {
                         return true;
                     }
                 }
@@ -693,7 +695,8 @@ public class ComboEditorScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(final double mouseX, final double mouseY, final int button, final double dragX, final double dragY) {
+    public boolean mouseDragged(final MouseButtonEvent event, final double dragX, final double dragY) {
+        int button = event.button();
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             // 预览区内左键拖拽 = 旋转（与轮盘相同灵敏度）
             DragonPreview.addRotation((float) (-dragX / 5.0), (float) (-dragY / 5.0));
@@ -705,11 +708,12 @@ public class ComboEditorScreen extends Screen {
                     COLUMN_WIDTH / 2.0, (dragonBottom - dragonTop) / 2.0);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(final double mouseX, final double mouseY, final int button) {
+    public boolean mouseReleased(final MouseButtonEvent event) {
+        int button = event.button();
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             draggingRotate = false;
             return true;
@@ -718,7 +722,7 @@ public class ComboEditorScreen extends Screen {
             draggingPan = false;
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     private boolean inPreviewArea(final double mouseX, final double mouseY) {

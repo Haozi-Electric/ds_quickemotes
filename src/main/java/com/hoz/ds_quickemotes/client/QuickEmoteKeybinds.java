@@ -2,12 +2,15 @@ package com.hoz.ds_quickemotes.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import org.lwjgl.glfw.GLFW;
 
 public final class QuickEmoteKeybinds {
-    public static final String CATEGORY = "key.categories.ds_quickemotes";
+    public static final KeyMapping.Category CATEGORY =
+            new KeyMapping.Category(Identifier.fromNamespaceAndPath("ds_quickemotes", "main"));
 
     /** 按住 = 快捷轮盘；按住修饰键 + 此键 = 完整轮盘 */
     public static final KeyMapping QUICK_WHEEL = new KeyMapping(
@@ -39,8 +42,15 @@ public final class QuickEmoteKeybinds {
     private QuickEmoteKeybinds() { }
 
     public static void register(final RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
         event.register(QUICK_WHEEL);
         event.register(FULL_WHEEL);
         event.register(MODIFIER);
+    }
+
+    /** 鼠标按键是否绑定到该映射（输入事件里只有 MouseButtonInfo，没有完整坐标） */
+    public static boolean matchesMouseButton(final KeyMapping mapping, final int button) {
+        return mapping.matchesMouse(new MouseButtonEvent(0, 0,
+                new net.minecraft.client.input.MouseButtonInfo(button, 0)));
     }
 }

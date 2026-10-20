@@ -3,6 +3,7 @@ package com.hoz.ds_quickemotes.client;
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.screen.EmoteWheelScreen;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -21,9 +22,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKey(), event.getScanCode())) {
+        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKeyEvent())) {
             openByModifier(false);
-        } else if (QuickEmoteKeybinds.FULL_WHEEL.matches(event.getKey(), event.getScanCode())) {
+        } else if (QuickEmoteKeybinds.FULL_WHEEL.matches(event.getKeyEvent())) {
             openByModifier(true);
         }
     }
@@ -33,9 +34,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event.getButton())) {
+        if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.QUICK_WHEEL, event.getButton())) {
             openByModifier(false);
-        } else if (QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event.getButton())) {
+        } else if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.FULL_WHEEL, event.getButton())) {
             openByModifier(true);
         }
     }
@@ -48,11 +49,11 @@ public final class WheelInputHandler {
     /** 直接查询物理按键状态（不用 KeyMapping.isDown，避免受冲突上下文影响） */
     private static boolean modifierHeld() {
         InputConstants.Key key = QuickEmoteKeybinds.MODIFIER.getKey();
-        long window = Minecraft.getInstance().getWindow().getWindow();
+        Window window = Minecraft.getInstance().getWindow();
 
         return switch (key.getType()) {
             case KEYSYM -> InputConstants.isKeyDown(window, key.getValue());
-            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
+            case MOUSE -> GLFW.glfwGetMouseButton(window.handle(), key.getValue()) == GLFW.GLFW_PRESS;
             default -> false;
         };
     }

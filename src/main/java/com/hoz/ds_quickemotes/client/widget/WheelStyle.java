@@ -1,6 +1,6 @@
 package com.hoz.ds_quickemotes.client.widget;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * 轮盘 UI 的程序化简约样式（属性面板 / 按钮 / 勾选项共用同一套配色与描边规则）。
@@ -20,7 +20,7 @@ public final class WheelStyle {
     private WheelStyle() { }
 
     /** 简约面板：单色填充 + 1px 描边 */
-    public static void panel(final GuiGraphics graphics, final int left, final int top, final int right, final int bottom,
+    public static void panel(final GuiGraphicsExtractor graphics, final int left, final int top, final int right, final int bottom,
                              final int fill, final int border) {
         graphics.fill(left, top, right, bottom, fill);
         graphics.fill(left, top, right, top + 1, border);

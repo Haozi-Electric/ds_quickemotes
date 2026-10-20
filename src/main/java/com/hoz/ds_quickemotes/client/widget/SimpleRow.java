@@ -3,12 +3,13 @@ package com.hoz.ds_quickemotes.client.widget;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.ARGB;
 
 import java.util.List;
 
@@ -59,7 +60,7 @@ public class SimpleRow extends FadingWidget {
     }
 
     @Override
-    public void onClick(final double mouseX, final double mouseY) {
+    public void onClick(final MouseButtonEvent event, final boolean doubleClick) {
         onPress.run();
     }
 
@@ -69,11 +70,11 @@ public class SimpleRow extends FadingWidget {
     }
 
     @Override
-    protected void renderFading(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    protected void renderFading(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 不可用行不高亮（已加入 / 违反规则）
         hoverA = WheelAnim.smooth(hoverA, (active && isHovered()) ? 1f : 0f, WheelAnim.BUTTON_TAU, frameDelta());
 
-        int fill = selected ? WheelStyle.FILL_HOVER : FastColor.ARGB32.lerp(hoverA, WheelStyle.FILL, WheelStyle.FILL_HOVER);
+        int fill = selected ? WheelStyle.FILL_HOVER : ARGB.srgbLerp(hoverA, WheelStyle.FILL, WheelStyle.FILL_HOVER);
         graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), WheelAnim.mulAlpha(fill, alpha()));
 
         if (selected) {
@@ -91,14 +92,14 @@ public class SimpleRow extends FadingWidget {
         } else if (!active) {
             color = 0xFF70757C;
         } else {
-            color = FastColor.ARGB32.lerp(Math.max(hoverA, selected ? 1f : 0f), 0xFFD0D0D0, 0xFFFFFFFF);
+            color = ARGB.srgbLerp(Math.max(hoverA, selected ? 1f : 0f), 0xFFD0D0D0, 0xFFFFFFFF);
         }
-        graphics.drawString(font, text, getX() + 8, getY() + (getHeight() - 8) / 2,
+        graphics.text(font, text, getX() + 8, getY() + (getHeight() - 8) / 2,
                 WheelAnim.mulAlpha(color, alpha()), false);
 
         // 悬停时的右对齐驱赶箭头（中栏 → 回右栏；右栏 ← 进中栏）
         if (active && hoverArrow != null && hoverA > 0.05f) {
-            graphics.drawString(font, hoverArrow, getX() + getWidth() - 14, getY() + (getHeight() - 8) / 2,
+            graphics.text(font, hoverArrow, getX() + getWidth() - 14, getY() + (getHeight() - 8) / 2,
                     WheelAnim.mulAlpha(0xFFFFFFFF, alpha() * hoverA), false);
         }
     }

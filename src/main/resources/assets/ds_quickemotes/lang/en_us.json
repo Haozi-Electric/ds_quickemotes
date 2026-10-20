@@ -1,5 +1,5 @@
 {
-  "key.categories.ds_quickemotes": "Dragon Survival Quick Emotes",
+  "key.category.ds_quickemotes.main": "Dragon Survival Quick Emotes",
   "key.ds_quickemotes.quick_wheel": "Quick Emote Wheel (hold)",
   "key.ds_quickemotes.full_wheel": "Full Emote Wheel (hold)",
   "key.ds_quickemotes.modifier": "Wheel Modifier",

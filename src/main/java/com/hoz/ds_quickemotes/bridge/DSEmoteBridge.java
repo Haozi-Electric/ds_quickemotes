@@ -11,10 +11,10 @@ import by.dragonsurvivalteam.dragonsurvival.network.emotes.SyncEmote;
 import by.dragonsurvivalteam.dragonsurvival.registry.DSEmoteKeybindings;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEmote;
 import by.dragonsurvivalteam.dragonsurvival.util.AnimationUtils;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -43,8 +43,8 @@ public final class DSEmoteBridge {
     }
 
     /** 当前身体的注册表 ID（用于按身体区分页码记忆等）；不在注册表里时为 null */
-    public static @Nullable ResourceLocation bodyIdOf(final Player player) {
-        return DragonStateProvider.getData(player).body().unwrapKey().map(ResourceKey::location).orElse(null);
+    public static @Nullable Identifier bodyIdOf(final Player player) {
+        return DragonStateProvider.getData(player).body().unwrapKey().map(ResourceKey::identifier).orElse(null);
     }
 
     /** 解析表情动画的实际时长（tick；GeckoLib 加载时已把秒 ×20）；动画不存在或龙实体缺失时返回 0 */
@@ -81,9 +81,9 @@ public final class DSEmoteBridge {
     }
 
     /** 当前龙种 ID（组合数据按龙种分文件存储） */
-    public static @Nullable ResourceLocation speciesIdOf(final Player player) {
+    public static @Nullable Identifier speciesIdOf(final Player player) {
         ResourceKey<?> key = DragonStateProvider.getData(player).speciesKey();
-        return key != null ? key.location() : null;
+        return key != null ? key.identifier() : null;
     }
 
     /** 按 key 解析表情实例（优先 key()，回退 animationKey），用于组合 JSON 恢复 */
@@ -133,7 +133,7 @@ public final class DSEmoteBridge {
         for (DragonEmote emote : emotes) {
             if (!dragon.isPlayingEmote(emote)) {
                 dragon.beginPlayingEmote(emote);
-                PacketDistributor.sendToServer(new SyncEmote(player.getId(), emote, false));
+                ClientPacketDistributor.sendToServer(new SyncEmote(player.getId(), emote, false));
             }
         }
     }
@@ -148,7 +148,7 @@ public final class DSEmoteBridge {
         for (DragonEmote emote : emotes) {
             if (dragon.isPlayingEmote(emote)) {
                 dragon.stopEmote(emote);
-                PacketDistributor.sendToServer(new SyncEmote(player.getId(), emote, true));
+                ClientPacketDistributor.sendToServer(new SyncEmote(player.getId(), emote, true));
             }
         }
     }
@@ -185,6 +185,6 @@ public final class DSEmoteBridge {
             return;
         }
         dragon.stopAllEmotes();
-        PacketDistributor.sendToServer(new StopAllEmotes(player.getId()));
+        ClientPacketDistributor.sendToServer(new StopAllEmotes(player.getId()));
     }
 }

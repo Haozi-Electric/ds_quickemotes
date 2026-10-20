@@ -2,13 +2,14 @@ package com.hoz.ds_quickemotes.client.widget;
 
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.ActiveTextCollector;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.ARGB;
 
 /**
  * 程序生成的简约样式按钮（替代原版按钮贴图）：暗色半透明底 + 细描边，悬停高亮（平滑过渡）。
@@ -29,7 +30,7 @@ public class SimpleButton extends FadingWidget {
     }
 
     @Override
-    public void onClick(final double mouseX, final double mouseY) {
+    public void onClick(final MouseButtonEvent event, final boolean doubleClick) {
         onPress.run();
     }
 
@@ -39,20 +40,22 @@ public class SimpleButton extends FadingWidget {
     }
 
     @Override
-    protected void renderFading(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    protected void renderFading(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 不用 isHoveredOrFocused：点击后焦点残留会让高亮不消退（isHovered 只随鼠标）
         hoverA = WheelAnim.smooth(hoverA, isHovered() ? 1f : 0f, WheelAnim.BUTTON_TAU, frameDelta());
 
         // 无边框纯色底（与径向模式扇区同款暗色几何），悬停色平滑过渡
-        int fill = active ? FastColor.ARGB32.lerp(hoverA, WheelStyle.FILL, WheelStyle.FILL_HOVER) : WheelStyle.FILL;
+        int fill = active ? ARGB.srgbLerp(hoverA, WheelStyle.FILL, WheelStyle.FILL_HOVER) : WheelStyle.FILL;
         graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), WheelAnim.mulAlpha(fill, alpha()));
 
-        Font font = Minecraft.getInstance().font;
         // 文字色插值用确定性不透明变体（WheelStyle.TEXT 的 alpha 位为 0，直接 lerp 会意外漂移）
-        int color = active ? FastColor.ARGB32.lerp(hoverA, 0xFFD0D0D0, 0xFFFFFFFF) : 0x808080;
+        int color = active ? ARGB.srgbLerp(hoverA, 0xFFD0D0D0, 0xFFFFFFFF) : 0x808080;
+        Component text = getMessage().copy().withStyle(style -> style.withColor(color));
 
-        // 原版超框滚动：文字超宽时来回滚动展示
-        renderScrollingString(graphics, font, 4, WheelAnim.mulAlpha(color, alpha()));
+        // 原版超框滚动：文字超宽时来回滚动展示（透明度取控件整体 alpha）
+        ActiveTextCollector output = graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
+        output.acceptScrollingWithDefaultCenter(text, getX() + 4, getX() + getWidth() - 4,
+                getY(), getY() + getHeight());
     }
 
     @Override

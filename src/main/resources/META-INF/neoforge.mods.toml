@@ -31,7 +31,7 @@ A client-side emote radial menu for Dragon Survival.
 [[dependencies.ds_quickemotes]]
     modId="dragonsurvival"
     type="required"
-    versionRange="[2.1.5-beta,)"
+    versionRange="[2.1.0,)"
     ordering="AFTER"
     side="CLIENT"
 

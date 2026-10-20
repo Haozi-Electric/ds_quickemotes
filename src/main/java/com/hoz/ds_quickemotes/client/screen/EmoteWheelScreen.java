@@ -21,13 +21,14 @@ import com.hoz.ds_quickemotes.client.widget.WheelStyle;
 import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
@@ -137,7 +138,7 @@ public class EmoteWheelScreen extends Screen {
         Window window = minecraft.getWindow();
         double centerX = width / 2.0 * window.getScreenWidth() / window.getGuiScaledWidth();
         double centerY = height / 2.0 * window.getScreenHeight() / window.getGuiScaledHeight();
-        InputConstants.grabOrReleaseMouse(window.getWindow(), GLFW.GLFW_CURSOR_NORMAL, centerX, centerY);
+        InputConstants.grabOrReleaseMouse(window, GLFW.GLFW_CURSOR_NORMAL, centerX, centerY);
 
         wheelRadius = computeRadius();
         page = Mth.clamp(WheelMemory.get(memoryKey()), 0, pageCount() - 1);
@@ -228,7 +229,7 @@ public class EmoteWheelScreen extends Screen {
         if (active.isEmpty()) {
             return;
         }
-        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        Identifier speciesId = DSEmoteBridge.speciesIdOf(player);
         if (speciesId == null) {
             return;
         }
@@ -463,14 +464,14 @@ public class EmoteWheelScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 世界保持可见：不绘制原版暗化背景
     }
 
     // ------------------------------------------------------------ 渲染
 
     @Override
-    public void render(final GuiGraphics graphics, final int mouseX, final int mouseY, final float partialTick) {
+    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         // 开屏 / 关屏动画推进；关屏动画播完的帧直接关屏（removed 负责收尾）
         long now = Util.getMillis();
         float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);
@@ -579,11 +580,12 @@ public class EmoteWheelScreen extends Screen {
                 DragonPreview.setTarget(player, previewTarget);
             }
 
-            int previewCenterX = (rightPanelLeft + rightPanelRight) / 2;
             float previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
             // 预览随开屏/关屏轻微缩放（实体做 alpha 淡化有渲染风险，缩放是安全的过渡手段）
             previewScale *= 0.9f + 0.1f * openAlpha;
-            DragonPreview.render(graphics, player, partialTick, previewCenterX, sideTop + sideHeight - 18, previewScale);
+            DragonPreview.render(graphics, player, partialTick,
+                    rightPanelLeft, sideTop, rightPanelRight, sideTop + sideHeight,
+                    sideTop + sideHeight - 18, previewScale);
         }
 
         // 轮盘本体：翻页时旧页快照 ×(1-t) + 新页 ×t 交叉淡化（标签与几何统一处理，
@@ -618,18 +620,18 @@ public class EmoteWheelScreen extends Screen {
         if (openAlpha > 0.004f) {
             int pageY = Math.max(2, Math.min(centerY + (int) wheelRadius + 12, toolsTop - 10));
             if (mode == WheelMode.QUICK && totalEntryCount() == 0) {
-                graphics.drawCenteredString(font, Component.translatable("ds_quickemotes.wheel.quick_empty_hint"),
+                graphics.centeredText(font, Component.translatable("ds_quickemotes.wheel.quick_empty_hint"),
                         centerX, pageY, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha));
             } else {
-                graphics.drawCenteredString(font, (page + 1) + "/" + pageCount(), centerX, pageY,
+                graphics.centeredText(font, (page + 1) + "/" + pageCount(), centerX, pageY,
                         WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
             }
         }
 
-        super.render(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }
 
-    private void drawHeaderLabel(final GuiGraphics graphics, final String text, final int centerX, final int topY) {
+    private void drawHeaderLabel(final GuiGraphicsExtractor graphics, final String text, final int centerX, final int topY) {
         // 完全透明时不能画：mulAlpha 会产出 alpha 位为 0 的颜色，被 MC 字体当成不透明（全亮闪现）
         float visibility = openAlpha * titleAlpha;
         if (text.isEmpty() || visibility <= 0.004f) {
@@ -638,16 +640,16 @@ public class EmoteWheelScreen extends Screen {
 
         float scale = 1.5f;
         int scaledWidth = (int) (font.width(text) * scale);
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(centerX - scaledWidth / 2.0, topY, 0);
-        pose.scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, WheelAnim.mulAlpha(0xFFFFFF, visibility), true);
-        pose.popPose();
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(centerX - scaledWidth / 2.0f, topY);
+        pose.scale(scale, scale);
+        graphics.text(font, text, 0, 0, WheelAnim.mulAlpha(0xFFFFFF, visibility), true);
+        pose.popMatrix();
     }
 
     /** 紧凑属性面板：宽度随内容、高度随行数，相对轮盘圆心上下居中，程序化暗色背景 + 细描边 */
-    private void renderInfoPanel(final GuiGraphics graphics, final int right, final int maxWidth, final WheelEntry entry) {
+    private void renderInfoPanel(final GuiGraphicsExtractor graphics, final int right, final int maxWidth, final WheelEntry entry) {
         float visibility = openAlpha * panelAlpha;
         if (entry == null || visibility <= 0.004f) {
             return;
@@ -676,7 +678,7 @@ public class EmoteWheelScreen extends Screen {
 
         int lineY = top + 5;
         for (AttrLine line : lines) {
-            graphics.drawString(font, line.text(), left + 6, lineY, WheelAnim.mulAlpha(line.color(), visibility), true);
+            graphics.text(font, line.text(), left + 6, lineY, WheelAnim.mulAlpha(line.color(), visibility), true);
             lineY += 10;
         }
     }
@@ -727,21 +729,21 @@ public class EmoteWheelScreen extends Screen {
     // ------------------------------------------------------------ 输入
 
     @Override
-    public boolean keyPressed(final int keyCode, final int scanCode, final int modifiers) {
+    public boolean keyPressed(final KeyEvent event) {
         if (phase == Phase.CLOSING
-                && (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
-                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode))) {
+                && (QuickEmoteKeybinds.QUICK_WHEEL.matches(event)
+                || QuickEmoteKeybinds.FULL_WHEEL.matches(event))) {
             // 关屏动画期间重新按住触发键 → 动画播完后直接重开
             triggerHeld = true;
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override
-    public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
-                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode)) {
+    public boolean keyReleased(final KeyEvent event) {
+        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event)
+                || QuickEmoteKeybinds.FULL_WHEEL.matches(event)) {
             triggerHeld = false;
             applyHoveredAndClose();
             return true;
@@ -749,11 +751,12 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING) {
             return true;   // 关屏动画期间锁定其余输入
         }
-        return super.keyReleased(keyCode, scanCode, modifiers);
+        return super.keyReleased(event);
     }
 
     @Override
-    public boolean mouseReleased(final double mouseX, final double mouseY, final int button) {
+    public boolean mouseReleased(final MouseButtonEvent event) {
+        int button = event.button();
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             draggingRotate = false;
             return true;
@@ -762,8 +765,8 @@ public class EmoteWheelScreen extends Screen {
             draggingPan = false;
             return true;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
+                || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
             triggerHeld = false;
             applyHoveredAndClose();
             return true;
@@ -771,11 +774,12 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING) {
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
-    public boolean mouseDragged(final double mouseX, final double mouseY, final int button, final double dragX, final double dragY) {
+    public boolean mouseDragged(final MouseButtonEvent event, final double dragX, final double dragY) {
+        int button = event.button();
         if (phase == Phase.CLOSING) {
             return true;
         }
@@ -789,21 +793,24 @@ public class EmoteWheelScreen extends Screen {
             DragonPreview.addPan(dragX, dragY, (previewRight - previewLeft) / 2, (previewBottom - previewTop) / 2);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+    public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = event.button();
         if (phase == Phase.CLOSING) {
-            if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                    || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+            if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
+                    || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
                 triggerHeld = true;   // 关屏动画期间重新按住 → 播完后直接重开
             }
             return true;
         }
 
         // 控件（编辑按钮等）优先消费点击，避免误触扇区切换
-        if (super.mouseClicked(mouseX, mouseY, button)) {
+        if (super.mouseClicked(event, doubleClick)) {
             return true;
         }
 
@@ -822,8 +829,8 @@ public class EmoteWheelScreen extends Screen {
 
         // 扇区点击 = 直接切换（左键=普通开关，右键=强制循环开关；编辑按钮的点击不会走到这里）
         if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
+                && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
             WheelLayout layout = currentLayout();
             int sector = layout.sectorAt(mouseX - width / 2.0, mouseY - height / 2.0);
 
@@ -991,7 +998,7 @@ public class EmoteWheelScreen extends Screen {
             return entries;
         }
 
-        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        Identifier speciesId = DSEmoteBridge.speciesIdOf(player);
         if (speciesId == null) {
             return entries;
         }
@@ -1108,13 +1115,13 @@ public class EmoteWheelScreen extends Screen {
             return DSEmoteBridge.emotesOf(player).size();
         }
 
-        ResourceLocation speciesId = DSEmoteBridge.speciesIdOf(player);
+        Identifier speciesId = DSEmoteBridge.speciesIdOf(player);
         return speciesId != null ? EmoteComboStore.getCombos(speciesId).size() : 0;
     }
 
     private String memoryKey() {
         Player player = minecraft.player;
-        ResourceLocation body = player != null ? DSEmoteBridge.bodyIdOf(player) : null;
+        Identifier body = player != null ? DSEmoteBridge.bodyIdOf(player) : null;
         return mode.name() + "|" + (body != null ? body : "none");
     }
 }
