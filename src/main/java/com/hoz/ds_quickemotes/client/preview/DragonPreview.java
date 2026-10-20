@@ -20,7 +20,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,7 +37,8 @@ import java.util.Optional;
  * - 渲染状态按 UI 模式生成并传入真玩家作为贴图来源（保留自定义皮肤）；
  * - 预览专用 main 控制器强制播放模型 idle（有非 blend 表情时让位），站桩不占表情槽；
  *   其余表情控制器照常运行（getPlayer() 返回假玩家）；悬停目标以静音副本应用。
- * 交互：预览区内左键拖拽旋转、右键拖拽平移（滚轮留给翻页）。
+ * 交互：鼠标在模型上左键拖拽旋转、右键拖拽平移，可拖到屏幕任意位置；
+ * 关闭轮盘/编辑器时恢复默认朝向与位置（滚轮留给翻页）。
  */
 public final class DragonPreview {
     private static final int FAKE_PLAYER_NUMBER = 20;
@@ -87,16 +87,33 @@ public final class DragonPreview {
         pitch += deltaPitch;
     }
 
-    /** 右键拖拽：平移（限制在预览框内，与编辑器一致：滚轮不做缩放） */
-    public static void addPan(final double deltaX, final double deltaY, final double maxX, final double maxY) {
-        panX = Mth.clamp(panX + deltaX, -maxX, maxX);
-        panY = Mth.clamp(panY + deltaY, -maxY, maxY);
+    /** 右键拖拽：平移（不限制边界，允许拖到屏幕任意位置） */
+    public static void addPan(final double deltaX, final double deltaY) {
+        panX += deltaX;
+        panY += deltaY;
     }
 
-    /** 编辑器预览框较小：进入编辑器时把平移归零，避免继承轮盘拖拽造成模型偏出框 */
-    public static void resetPan() {
+    /** 关闭界面时恢复默认视角/位置；也用于避免模型被拖到死区后无法找回 */
+    public static void resetView() {
+        yaw = DEFAULT_YAW;
+        pitch = DEFAULT_PITCH;
         panX = 0;
         panY = 0;
+    }
+
+    /**
+     * 模型在屏幕上的粗略命中区：以脚底锚点为基准，按当前缩放给龙的躯干/翅膀留出包围盒。
+     * 拖拽起点用它判定；其他 UI 元素应在调用前优先消费点击。
+     */
+    public static boolean isMouseOverModel(final int anchorX, final int anchorY, final float scale,
+                                           final double mouseX, final double mouseY) {
+        double centerX = anchorX + panX;
+        double feetY = anchorY + panY;
+        double halfWidth = Math.max(12.0, scale * 2.6);
+        double top = feetY - scale * 4.5;
+        double bottom = feetY + scale * 0.5;
+        return mouseX >= centerX - halfWidth && mouseX <= centerX + halfWidth
+                && mouseY >= top && mouseY <= bottom;
     }
 
     /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按 key 去重并复用正在播放的实例 */
@@ -201,8 +218,8 @@ public final class DragonPreview {
             return;
         }
 
-        // 以预览面板为中心扩出 PIP 矩形：模型在矩形内按 1.21.1 的脚底锚点摆放，
-        // 四周留足旋转与缩放余量（26.1 的 PIP 会把超出矩形的部分直接裁掉）。
+        // PIP 矩形跟随模型当前位置移动：纹理尺寸保持稳定，但模型被拖到屏幕任何位置
+        // 都不会超出矩形而被裁掉。矩形本身以预览面板尺寸为基准留出旋转/缩放余量。
         int centerX = (panelLeft + panelRight) / 2;
         int centerY = (panelTop + panelBottom) / 2;
         int rectWidth = Math.max(panelRight - panelLeft + PREVIEW_PADDING * 2, PREVIEW_MIN_WIDTH);
@@ -211,22 +228,23 @@ public final class DragonPreview {
         int scaledFloor = (int) (scale * 8.0f);
         rectWidth = Math.max(rectWidth, scaledFloor);
         rectHeight = Math.max(rectHeight, scaledFloor);
-        int x0 = centerX - rectWidth / 2;
-        int x1 = centerX + rectWidth / 2;
-        int y0 = centerY - rectHeight / 2;
-        int y1 = centerY + rectHeight / 2;
 
-        // 尾巴/翅膀通常在模型右侧伸得更远：只把右边界右移（允许出屏），
-        // 同时把平移量补偿回来，保证模型在屏幕上的位置和大小完全不变。
+        // 尾巴/翅膀通常在模型右侧伸得更远：只把右边界右移（允许出屏）。
         int rightExtend = Math.max(96, (int) (scale * 4.0f));
-        x1 += rightExtend;
 
-        // 1.21.1 的摆位：实体原点是脚底，落在 (面板中心, anchorY)。
-        // translation 在模型空间、随 scale 一起放大；除以 scale 后即 GUI 像素位移。
+        int roundedPanX = (int) Math.round(panX);
+        int roundedPanY = (int) Math.round(panY);
+        int x0 = centerX - rectWidth / 2 + roundedPanX;
+        int x1 = centerX + rectWidth / 2 + roundedPanX + rightExtend;
+        int y0 = centerY - rectHeight / 2 + roundedPanY;
+        int y1 = centerY + rectHeight / 2 + roundedPanY;
+
+        // 实体原点固定在 (面板中心 + pan, anchorY + pan)：矩形随 pan 移动，
+        // translation 只负责抵消矩形中心偏移（含取整余量与右侧扩展）。
         float offsetScale = Math.max(scale, 1.0f);
         Vector3f translation = new Vector3f(
-                ((float) panX - rightExtend / 2.0f) / offsetScale,
-                (anchorY - centerY + (float) panY) / offsetScale,
+                ((float) panX - roundedPanX - rightExtend / 2.0f) / offsetScale,
+                (anchorY - centerY + (float) panY - roundedPanY) / offsetScale,
                 0.0f);
 
         // 平移与缩放只影响摆位；旋转沿用旧版四元数（Z 轴 180° + 俯仰 + 自旋）

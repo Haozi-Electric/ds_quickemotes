@@ -118,10 +118,10 @@ public class EmoteWheelScreen extends Screen {
 
     // 预览区（每帧在 render 中更新）与拖拽状态
     private boolean previewVisible;
-    private double previewLeft;
-    private double previewTop;
-    private double previewRight;
-    private double previewBottom;
+    /** 模型脚底锚点/当前缩放（上一帧渲染值，用于模型命中判定） */
+    private int previewAnchorX;
+    private int previewAnchorY;
+    private float previewScale;
     private boolean draggingRotate;
     private boolean draggingPan;
 
@@ -279,6 +279,9 @@ public class EmoteWheelScreen extends Screen {
 
         // 恢复被挂起的 DS 全局表情快捷键
         DSEmoteBridge.restoreEmoteKeybinds();
+
+        // 每次关闭界面都把预览的朝向/位置恢复默认，避免模型被拖到屏幕外后找不回来
+        DragonPreview.resetView();
 
         super.removed();
     }
@@ -553,10 +556,6 @@ public class EmoteWheelScreen extends Screen {
             labelRightBound = width - 4;
         }
 
-        previewLeft = rightPanelLeft;
-        previewTop = sideTop;
-        previewRight = rightPanelRight;
-        previewBottom = sideTop + sideHeight;
         previewVisible = showPreview;
 
         // 预览龙最先渲染（自身负 z 后移）→ 完全位于所有 UI 元素背后，穿模也不会挡住 UI
@@ -580,12 +579,14 @@ public class EmoteWheelScreen extends Screen {
                 DragonPreview.setTarget(player, previewTarget);
             }
 
-            float previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
+            previewAnchorX = (rightPanelLeft + rightPanelRight) / 2;
+            previewAnchorY = sideTop + sideHeight - 18;
+            previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
             // 预览随开屏/关屏轻微缩放（实体做 alpha 淡化有渲染风险，缩放是安全的过渡手段）
             previewScale *= 0.9f + 0.1f * openAlpha;
             DragonPreview.render(graphics, player, partialTick,
                     rightPanelLeft, sideTop, rightPanelRight, sideTop + sideHeight,
-                    sideTop + sideHeight - 18, previewScale);
+                    previewAnchorY, previewScale);
         }
 
         // 轮盘本体：翻页时旧页快照 ×(1-t) + 新页 ×t 交叉淡化（标签与几何统一处理，
@@ -789,8 +790,8 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
         if (draggingPan && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            // 预览区内右键拖拽 = 平移（限制在预览框内；滚轮保留给翻页，不做缩放）
-            DragonPreview.addPan(dragX, dragY, (previewRight - previewLeft) / 2, (previewBottom - previewTop) / 2);
+            // 右键拖拽 = 平移（不限制边界；滚轮保留给翻页，不做缩放）
+            DragonPreview.addPan(dragX, dragY);
             return true;
         }
         return super.mouseDragged(event, dragX, dragY);
@@ -814,20 +815,8 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
 
-        // 预览区内按下：左键 = 开始旋转、右键 = 开始平移（仅预览矩形内生效，不影响其它区域）
-        if (previewVisible
-                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                && mouseX >= previewLeft && mouseX <= previewRight
-                && mouseY >= previewTop && mouseY <= previewBottom) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                draggingRotate = true;
-            } else {
-                draggingPan = true;
-            }
-            return true;
-        }
-
-        // 扇区点击 = 直接切换（左键=普通开关，右键=强制循环开关；编辑按钮的点击不会走到这里）
+        // 扇区点击 = 直接切换（左键=普通开关，右键=强制循环开关；编辑按钮的点击不会走到这里）。
+        // 与其它交互区重叠时，扇区优先于预览拖拽。
         if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
                 && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
                 && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
@@ -841,6 +830,20 @@ public class EmoteWheelScreen extends Screen {
                 minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                 return true;
             }
+        }
+
+        // 模型上按下：左键 = 旋转、右键 = 平移；命中区随模型平移，可拖到屏幕任意位置
+        if (previewVisible
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)
+                && DragonPreview.isMouseOverModel(previewAnchorX, previewAnchorY, previewScale, mouseX, mouseY)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                draggingRotate = true;
+            } else {
+                draggingPan = true;
+            }
+            return true;
         }
 
         return false;
