@@ -31,6 +31,11 @@ base {
     archivesName = mod_id
 }
 
+// 产物命名：模组名_mc版本_模组版本.jar（例如 ds_quickemotes_1.21.1_1.0.0.jar）
+tasks.named('jar', Jar).configure {
+    archiveFileName = "${mod_id}_${minecraft_version}_${mod_version}.jar"
+}
+
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 neoForge {
