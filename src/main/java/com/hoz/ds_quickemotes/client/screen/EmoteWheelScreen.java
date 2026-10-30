@@ -50,8 +50,10 @@ public class EmoteWheelScreen extends Screen {
     private static final int EDIT_BUTTON_WIDTH = 120;
 
     private WheelMode mode;
-    /** 由快捷轮盘键打开时，修饰键可在快捷/完整轮盘间热切换 */
-    private final boolean quickTriggered;
+    /** 当前持有触发键里最后按下的那个；方案 C 只有它松开才应用/关闭 */
+    private WheelMode latestTrigger;
+    private boolean quickHeld;
+    private boolean fullHeld;
     private boolean modifierHeld;
     private int page;
     private double wheelRadius = 80;
@@ -127,15 +129,17 @@ public class EmoteWheelScreen extends Screen {
     private boolean draggingRotate;
     private boolean draggingPan;
 
-    public EmoteWheelScreen(final WheelMode mode) {
-        this(mode, false, false);
+    public EmoteWheelScreen(final WheelMode initialTrigger) {
+        this(initialTrigger, false);
     }
 
-    public EmoteWheelScreen(final WheelMode mode, final boolean quickTriggered, final boolean modifierHeld) {
+    public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld) {
         super(Component.empty());
-        this.mode = mode;
-        this.quickTriggered = quickTriggered;
+        this.latestTrigger = initialTrigger;
+        this.quickHeld = initialTrigger == WheelMode.QUICK;
+        this.fullHeld = initialTrigger == WheelMode.FULL;
         this.modifierHeld = modifierHeld;
+        this.mode = desiredMode();
     }
 
     // ------------------------------------------------------------ 生命周期
@@ -233,16 +237,23 @@ public class EmoteWheelScreen extends Screen {
         }
     }
 
-    /** 修饰键状态变化：仅快捷轮盘键打开的界面允许热切换 */
-    private void updateModeForModifier() {
-        if (!quickTriggered) {
-            return;
+    /** 最新触发键 + 修饰键决定目标模式；修饰键只影响最新键为快捷轮盘时 */
+    private WheelMode desiredMode() {
+        if (latestTrigger == WheelMode.FULL) {
+            return WheelMode.FULL;
         }
+        return modifierHeld ? WheelMode.FULL : WheelMode.QUICK;
+    }
 
-        WheelMode next = modifierHeld ? WheelMode.FULL : WheelMode.QUICK;
+    private void syncMode() {
+        WheelMode next = desiredMode();
         if (next != mode) {
             switchMode(next);
         }
+    }
+
+    private boolean latestTriggerHeld() {
+        return latestTrigger == WheelMode.QUICK ? quickHeld : fullHeld;
     }
 
     /** 热切换模式：保留当前页面做交叉淡化，按模式记忆页码并重建工具控件 */
@@ -375,6 +386,7 @@ public class EmoteWheelScreen extends Screen {
                         // 关屏动画期间又按住了触发键 → 直接重新展开
                         phase = Phase.OPENING;
                         phaseStartMs = now;
+                        syncMode();
                     } else {
                         finishingClose = true;
                     }
@@ -784,20 +796,50 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean keyPressed(final int keyCode, final int scanCode, final int modifiers) {
-        if (phase == Phase.CLOSING
-                && (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
-                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode))) {
-            // 关屏动画期间重新按住触发键 → 动画播完后直接重开
-            triggerHeld = true;
+        boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode);
+        boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode);
+        boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode);
+
+        if (phase == Phase.CLOSING) {
+            if (quick || full) {
+                // 关屏动画期间新按下触发键 → 播完后重开；重复按键不触发
+                if (quick && !quickHeld) {
+                    quickHeld = true;
+                    latestTrigger = WheelMode.QUICK;
+                    triggerHeld = true;
+                } else if (full && !fullHeld) {
+                    fullHeld = true;
+                    latestTrigger = WheelMode.FULL;
+                    triggerHeld = true;
+                }
+                return true;
+            }
+            if (modifier) {
+                modifierHeld = true;   // 重开时按当前修饰键状态推导模式
+                return true;
+            }
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+
+        if (quick || full) {
+            if (quick) {
+                if (!quickHeld) {
+                    quickHeld = true;
+                    latestTrigger = WheelMode.QUICK;
+                    syncMode();
+                }
+            } else if (!fullHeld) {
+                fullHeld = true;
+                latestTrigger = WheelMode.FULL;
+                syncMode();
+            }
             return true;
         }
 
-        if (phase != Phase.CLOSING
-                && quickTriggered
-                && QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode)) {
+        if (modifier) {
             if (!modifierHeld) {
                 modifierHeld = true;
-                updateModeForModifier();
+                syncMode();
             }
             return true;
         }
@@ -807,20 +849,43 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode)
-                || QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode)) {
-            triggerHeld = false;
-            applyHoveredAndClose();
+        boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode);
+        boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode);
+        boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode);
+
+        if (quick || full) {
+            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
+                    || (full && latestTrigger == WheelMode.FULL);
+
+            if (quick) {
+                quickHeld = false;
+            } else {
+                fullHeld = false;
+            }
+
+            if (phase == Phase.CLOSING) {
+                triggerHeld = latestTriggerHeld();
+                return true;
+            }
+
+            if (wasLatest) {
+                triggerHeld = false;
+                applyHoveredAndClose();
+            }
             return true;
         }
+
         if (phase == Phase.CLOSING) {
+            if (modifier) {
+                modifierHeld = false;
+            }
             return true;   // 关屏动画期间锁定其余输入
         }
 
-        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode)) {
+        if (modifier) {
             if (modifierHeld) {
                 modifierHeld = false;
-                updateModeForModifier();
+                syncMode();
             }
             return true;
         }
@@ -838,20 +903,43 @@ public class EmoteWheelScreen extends Screen {
             draggingPan = false;
             return true;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
-            triggerHeld = false;
-            applyHoveredAndClose();
-            return true;
-        }
-        if (phase == Phase.CLOSING) {
+        boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button);
+        boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button);
+        boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(button);
+
+        if (quick || full) {
+            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
+                    || (full && latestTrigger == WheelMode.FULL);
+
+            if (quick) {
+                quickHeld = false;
+            } else {
+                fullHeld = false;
+            }
+
+            if (phase == Phase.CLOSING) {
+                triggerHeld = latestTriggerHeld();
+                return true;
+            }
+
+            if (wasLatest) {
+                triggerHeld = false;
+                applyHoveredAndClose();
+            }
             return true;
         }
 
-        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matchesMouse(button)) {
+        if (phase == Phase.CLOSING) {
+            if (modifier) {
+                modifierHeld = false;
+            }
+            return true;
+        }
+
+        if (modifier) {
             if (modifierHeld) {
                 modifierHeld = false;
-                updateModeForModifier();
+                syncMode();
             }
             return true;
         }
@@ -879,18 +967,44 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+        boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button);
+        boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button);
+        boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(button);
+
         if (phase == Phase.CLOSING) {
-            if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                    || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
-                triggerHeld = true;   // 关屏动画期间重新按住 → 播完后直接重开
+            if (quick && !quickHeld) {
+                quickHeld = true;
+                latestTrigger = WheelMode.QUICK;
+                triggerHeld = true;
+            } else if (full && !fullHeld) {
+                fullHeld = true;
+                latestTrigger = WheelMode.FULL;
+                triggerHeld = true;
+            } else if (modifier) {
+                modifierHeld = true;   // 重开时按当前修饰键状态推导模式
             }
             return true;
         }
 
-        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matchesMouse(button)) {
+        if (quick || full) {
+            if (quick) {
+                if (!quickHeld) {
+                    quickHeld = true;
+                    latestTrigger = WheelMode.QUICK;
+                    syncMode();
+                }
+            } else if (!fullHeld) {
+                fullHeld = true;
+                latestTrigger = WheelMode.FULL;
+                syncMode();
+            }
+            return true;
+        }
+
+        if (modifier) {
             if (!modifierHeld) {
                 modifierHeld = true;
-                updateModeForModifier();
+                syncMode();
             }
             return true;
         }
