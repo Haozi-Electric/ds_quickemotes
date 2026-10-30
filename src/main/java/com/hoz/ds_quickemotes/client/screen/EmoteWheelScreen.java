@@ -49,7 +49,10 @@ public class EmoteWheelScreen extends Screen {
     /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
     private static final int EDIT_BUTTON_WIDTH = 120;
 
-    private final WheelMode mode;
+    private WheelMode mode;
+    /** 由快捷轮盘键打开时，修饰键可在快捷/完整轮盘间热切换 */
+    private final boolean quickTriggered;
+    private boolean modifierHeld;
     private int page;
     private double wheelRadius = 80;
     private boolean clickedThisSession;
@@ -125,8 +128,14 @@ public class EmoteWheelScreen extends Screen {
     private boolean draggingPan;
 
     public EmoteWheelScreen(final WheelMode mode) {
+        this(mode, false, false);
+    }
+
+    public EmoteWheelScreen(final WheelMode mode, final boolean quickTriggered, final boolean modifierHeld) {
         super(Component.empty());
         this.mode = mode;
+        this.quickTriggered = quickTriggered;
+        this.modifierHeld = modifierHeld;
     }
 
     // ------------------------------------------------------------ 生命周期
@@ -145,6 +154,19 @@ public class EmoteWheelScreen extends Screen {
         // 挂起 DS 全局表情快捷键：其监听在"非 DS 表情界面"的任意界面都会触发绑定表情
         // （例如绑定在鼠标左键上的表情会让每次点击都误触发、并干扰我们的同实例 toggle）
         DSEmoteBridge.suspendEmoteKeybinds();
+
+        rebuildToolWidgets();
+    }
+
+    /**
+     * 创建/重建底部工具控件。快捷/完整轮盘的第二行布局不同（完整轮盘多一个「存为组合」），
+     * 修饰键热切换模式时需要整体重建。
+     */
+    private void rebuildToolWidgets() {
+        setFocused(null);
+        clearWidgets();
+        hudWidgets.clear();
+        saveComboButton = null;
 
         // 底部行基于名义半径定位（与文字排布模式无关，避免切换样式时控件跳动）
         int bottomY = height / 2 + (int) wheelRadius;
@@ -195,14 +217,11 @@ public class EmoteWheelScreen extends Screen {
         addRenderableWidget(previewLock);
         addRenderableWidget(editCombos);
 
-        // 收集供开屏/关屏统一淡入淡出的控件（窗口 resize 会重跑 init，先清再收）
-        hudWidgets.clear();
         hudWidgets.add(info);
         hudWidgets.add(styleButton);
         hudWidgets.add(previewLock);
         hudWidgets.add(editCombos);
 
-        saveComboButton = null;
         if (splitEdit) {
             saveComboButton = new SimpleButton(secondRowX + editWidth + saveGap, secondRowY,
                     rowWidth - editWidth - saveGap, itemHeight,
@@ -212,6 +231,43 @@ public class EmoteWheelScreen extends Screen {
             addRenderableWidget(saveComboButton);
             hudWidgets.add(saveComboButton);
         }
+    }
+
+    /** 修饰键状态变化：仅快捷轮盘键打开的界面允许热切换 */
+    private void updateModeForModifier() {
+        if (!quickTriggered) {
+            return;
+        }
+
+        WheelMode next = modifierHeld ? WheelMode.FULL : WheelMode.QUICK;
+        if (next != mode) {
+            switchMode(next);
+        }
+    }
+
+    /** 热切换模式：保留当前页面做交叉淡化，按模式记忆页码并重建工具控件 */
+    private void switchMode(final WheelMode next) {
+        if (next == mode || phase == Phase.CLOSING) {
+            return;
+        }
+
+        // 捕获旧页快照（几何 + 槽位动画值），复用翻页交叉淡化
+        prevPageLayout = visualLayout();
+        prevPageScale = openScale;
+        prevPageSlots = buildSlots(currentLayout(), currentEntries());
+        pageT0 = Util.getMillis();
+        snapWedge = true;
+
+        // 快捷/完整轮盘各自记忆页码
+        WheelMemory.set(memoryKey(), page);
+        mode = next;
+        page = Mth.clamp(WheelMemory.get(memoryKey()), 0, pageCount() - 1);
+        rebuildToolWidgets();
+
+        // 新模式扇区语义不同，下一帧重新判定悬停
+        hoveredSector = -1;
+        lastHovered = -1;
+        noTargetSince = NO_TARGET_SINCE;
     }
 
     /**
@@ -735,6 +791,17 @@ public class EmoteWheelScreen extends Screen {
             triggerHeld = true;
             return true;
         }
+
+        if (phase != Phase.CLOSING
+                && quickTriggered
+                && QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode)) {
+            if (!modifierHeld) {
+                modifierHeld = true;
+                updateModeForModifier();
+            }
+            return true;
+        }
+
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -749,6 +816,15 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING) {
             return true;   // 关屏动画期间锁定其余输入
         }
+
+        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode)) {
+            if (modifierHeld) {
+                modifierHeld = false;
+                updateModeForModifier();
+            }
+            return true;
+        }
+
         return super.keyReleased(keyCode, scanCode, modifiers);
     }
 
@@ -771,6 +847,15 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING) {
             return true;
         }
+
+        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matchesMouse(button)) {
+            if (modifierHeld) {
+                modifierHeld = false;
+                updateModeForModifier();
+            }
+            return true;
+        }
+
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
@@ -798,6 +883,14 @@ public class EmoteWheelScreen extends Screen {
             if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
                     || QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
                 triggerHeld = true;   // 关屏动画期间重新按住 → 播完后直接重开
+            }
+            return true;
+        }
+
+        if (quickTriggered && QuickEmoteKeybinds.MODIFIER.matchesMouse(button)) {
+            if (!modifierHeld) {
+                modifierHeld = true;
+                updateModeForModifier();
             }
             return true;
         }
