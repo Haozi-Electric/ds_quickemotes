@@ -71,9 +71,6 @@ public class SimpleRow extends FadingWidget {
         Font font = Minecraft.getInstance().font;
         String text = getMessage().getString();
         int maxWidth = getWidth() - 12 - (hoverArrow != null ? 14 : 0);
-        if (font.width(text) > maxWidth) {
-            text = font.plainSubstrByWidth(text, Math.max(0, maxWidth - 4)) + "…";
-        }
         int color;
         if (textColorOverride != 0) {
             color = textColorOverride;
@@ -82,8 +79,17 @@ public class SimpleRow extends FadingWidget {
         } else {
             color = FastColor.ARGB32.lerp(Math.max(hoverA, selected ? 1f : 0f), 0xFFD0D0D0, 0xFFFFFFFF);
         }
-        graphics.drawString(font, text, getX() + 8, getY() + (getHeight() - 8) / 2,
-                WheelAnim.mulAlpha(color, alpha()), false);
+        int textColor = WheelAnim.mulAlpha(color, alpha());
+        int textX = getX() + 8;
+        if (isHovered() && font.width(text) > maxWidth) {
+            renderScrollingString(graphics, font, getMessage(), textX, getY(),
+                    textX + maxWidth, getY() + getHeight(), textColor);
+        } else {
+            if (font.width(text) > maxWidth) {
+                text = font.plainSubstrByWidth(text, Math.max(0, maxWidth - 4)) + "…";
+            }
+            graphics.drawString(font, text, textX, getY() + (getHeight() - 8) / 2, textColor, false);
+        }
 
         if (active && hoverArrow != null && hoverA > 0.05f) {
             VectorIcons.triangle(graphics, getX() + getWidth() - 12, getY() + (getHeight() - 8) / 2,
