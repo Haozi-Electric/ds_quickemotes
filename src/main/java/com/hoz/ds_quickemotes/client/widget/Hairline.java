@@ -44,6 +44,7 @@ public final class Hairline {
         vertex(vertices, matrix, x, y + height, color);
         vertex(vertices, matrix, x + width, y + height, color);
         vertex(vertices, matrix, x + width, y, color);
+        graphics.flush();
     }
 
     private static void vertex(final VertexConsumer vertices, final Matrix4f matrix,

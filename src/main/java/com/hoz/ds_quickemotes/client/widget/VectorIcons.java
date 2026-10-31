@@ -24,6 +24,7 @@ public final class VectorIcons {
             vertex(vertices, matrix, x + width, tipY + 0.01f, color);
             vertex(vertices, matrix, x + width, tipY - 0.01f, color);
         }
+        graphics.flush();
     }
 
     private static void vertex(final VertexConsumer vertices, final Matrix4f matrix,
