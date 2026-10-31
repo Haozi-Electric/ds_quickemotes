@@ -46,12 +46,16 @@ public class EmoteWheelScreen extends Screen {
 
     private static final int EDIT_BUTTON_WIDTH = 120;
 
+    private static final long TAP_MS = 250L;
+
     private WheelMode mode;
 
     private WheelMode latestTrigger;
     private boolean quickHeld;
     private boolean fullHeld;
     private boolean modifierHeld;
+    private long triggerPressMs;
+    private boolean stayMode;
     private int page;
     private float pageAnim;
     private final SlideTween pageTween = new SlideTween();
@@ -136,6 +140,7 @@ public class EmoteWheelScreen extends Screen {
     public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld) {
         super(Component.empty());
         this.latestTrigger = initialTrigger;
+        this.triggerPressMs = Util.getMillis();
         this.quickHeld = initialTrigger == WheelMode.QUICK;
         this.fullHeld = initialTrigger == WheelMode.FULL;
         this.modifierHeld = modifierHeld;
@@ -754,11 +759,11 @@ public class EmoteWheelScreen extends Screen {
             if (quick || full) {
                 if (quick && !quickHeld) {
                     quickHeld = true;
-                    latestTrigger = WheelMode.QUICK;
+                    noteTriggerPress(WheelMode.QUICK);
                     triggerHeld = true;
                 } else if (full && !fullHeld) {
                     fullHeld = true;
-                    latestTrigger = WheelMode.FULL;
+                    noteTriggerPress(WheelMode.FULL);
                     triggerHeld = true;
                 }
                 return true;
@@ -770,16 +775,20 @@ public class EmoteWheelScreen extends Screen {
             return super.keyPressed(keyCode, scanCode, modifiers);
         }
 
+        if (handleStayModePress(quick, full)) {
+            return true;
+        }
+
         if (quick || full) {
             if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
-                    latestTrigger = WheelMode.QUICK;
+                    noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
-                latestTrigger = WheelMode.FULL;
+                noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
             return true;
@@ -790,6 +799,11 @@ public class EmoteWheelScreen extends Screen {
                 modifierHeld = true;
                 syncMode();
             }
+            return true;
+        }
+
+        if (stayMode && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            closeStayMode();
             return true;
         }
 
@@ -817,9 +831,13 @@ public class EmoteWheelScreen extends Screen {
                 return true;
             }
 
+            if (stayMode) {
+                return true;
+            }
+
             if (wasLatest) {
                 triggerHeld = false;
-                applyHoveredAndClose();
+                handleLatestTriggerRelease();
             }
             return true;
         }
@@ -886,9 +904,13 @@ public class EmoteWheelScreen extends Screen {
                 return true;
             }
 
+            if (stayMode) {
+                return true;
+            }
+
             if (wasLatest) {
                 triggerHeld = false;
-                applyHoveredAndClose();
+                handleLatestTriggerRelease();
             }
             return true;
         }
@@ -949,11 +971,11 @@ public class EmoteWheelScreen extends Screen {
         if (phase == Phase.CLOSING) {
             if (quick && !quickHeld) {
                 quickHeld = true;
-                latestTrigger = WheelMode.QUICK;
+                noteTriggerPress(WheelMode.QUICK);
                 triggerHeld = true;
             } else if (full && !fullHeld) {
                 fullHeld = true;
-                latestTrigger = WheelMode.FULL;
+                noteTriggerPress(WheelMode.FULL);
                 triggerHeld = true;
             } else if (modifier) {
                 modifierHeld = true;
@@ -961,16 +983,20 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
 
+        if (handleStayModePress(quick, full)) {
+            return true;
+        }
+
         if (quick || full) {
             if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
-                    latestTrigger = WheelMode.QUICK;
+                    noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
-                latestTrigger = WheelMode.FULL;
+                noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
             return true;
@@ -1065,14 +1091,59 @@ public class EmoteWheelScreen extends Screen {
         page = next;
     }
 
+    private void handleLatestTriggerRelease() {
+        if (QuickEmotesConfig.CLICK_TO_STAY.get()
+                && Util.getMillis() - triggerPressMs < TAP_MS
+                && hoveredSectorAtCursor() < 0) {
+            stayMode = true;
+            return;
+        }
+        applyHoveredAndClose();
+    }
+
+    private boolean handleStayModePress(final boolean quick, final boolean full) {
+        if (!stayMode || (!quick && !full)) {
+            return false;
+        }
+
+        boolean same = quick ? latestTrigger == WheelMode.QUICK : latestTrigger == WheelMode.FULL;
+        if (same) {
+            closeStayMode();
+            return true;
+        }
+
+        if (quick) {
+            quickHeld = true;
+        } else {
+            fullHeld = true;
+        }
+        noteTriggerPress(quick ? WheelMode.QUICK : WheelMode.FULL);
+        syncMode();
+        return true;
+    }
+
+    private void closeStayMode() {
+        stayMode = false;
+        triggerHeld = false;
+        startClosing();
+    }
+
+    private void noteTriggerPress(final WheelMode trigger) {
+        latestTrigger = trigger;
+        triggerPressMs = Util.getMillis();
+    }
+
+    private int hoveredSectorAtCursor() {
+        return currentLayout().sectorAt(mouseGuiX() - width / 2.0, mouseGuiY() - height / 2.0);
+    }
+
     private void applyHoveredAndClose() {
         if (phase == Phase.CLOSING) {
             return;
         }
 
         if (!clickedThisSession) {
-            WheelLayout layout = currentLayout();
-            applySector(layout.sectorAt(mouseGuiX() - width / 2.0, mouseGuiY() - height / 2.0), false);
+            applySector(hoveredSectorAtCursor(), false);
         }
 
         clickedThisSession = false;
