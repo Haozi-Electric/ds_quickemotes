@@ -18,11 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 自定义组合的本地存储：按龙种（speciesId）分文件，
- * 位于 &lt;gamedir&gt;/ds_quickemotes/emote_combos/&lt;namespace&gt;/&lt;path&gt;.json。
- * 读取失败或文件缺失时回退为空列表。
- */
 public final class EmoteComboStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String ROOT = "ds_quickemotes/emote_combos";
@@ -30,12 +25,10 @@ public final class EmoteComboStore {
 
     private EmoteComboStore() { }
 
-    /** 当前缓存的组合列表（首次访问从磁盘加载）；返回的列表可变，改完后调用 {@link #save} */
     public static List<EmoteCombo> getCombos(final ResourceLocation speciesId) {
         return CACHE.computeIfAbsent(speciesId, EmoteComboStore::load);
     }
 
-    /** 替换缓存，随后调用 {@link #save} 落盘 */
     public static void setCombos(final ResourceLocation speciesId, final List<EmoteCombo> combos) {
         CACHE.put(speciesId, new ArrayList<>(combos));
     }
@@ -47,7 +40,7 @@ public final class EmoteComboStore {
         }
 
         Path file = fileFor(speciesId);
-        // 先写临时文件再原子替换，避免写到一半崩溃留下截断的 JSON
+
         Path temp = file.resolveSibling(file.getFileName().toString() + ".tmp");
         try {
             Files.createDirectories(file.getParent());
@@ -64,7 +57,6 @@ public final class EmoteComboStore {
             try {
                 Files.deleteIfExists(temp);
             } catch (IOException ignored) {
-                // 临时文件清理失败不影响主流程
             }
         }
     }
@@ -102,7 +94,6 @@ public final class EmoteComboStore {
             return file;
         }
 
-        // ResourceLocation 的 path 允许 '/' 与 '.'，含 ".." 时会越出组合目录；越界时回退为扁平文件名
         StringBuilder safe = new StringBuilder();
         for (char c : speciesId.getPath().toCharArray()) {
             safe.append(Character.isLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');

@@ -6,9 +6,8 @@ import net.neoforged.neoforge.common.TranslatableEnum;
 
 public final class QuickEmotesConfig {
     public enum LabelStyle implements TranslatableEnum {
-        /** 文字沿扇区径向书写（默认） */
         RADIAL,
-        /** 横版悬浮：标签水平浮在轮盘外侧（取消扇区仍用径向文字） */
+
         FLOATING;
 
         @Override
@@ -23,7 +22,7 @@ public final class QuickEmotesConfig {
     public static final ModConfigSpec.IntValue PAGE_SIZE;
     public static final ModConfigSpec.EnumValue<LabelStyle> LABEL_STYLE;
     public static final ModConfigSpec.BooleanValue PREVIEW_LOCK;
-    /** 组合编辑器预览锁定（与轮盘的 PREVIEW_LOCK 独立） */
+
     public static final ModConfigSpec.BooleanValue EDITOR_PREVIEW_LOCK;
 
     static {

@@ -7,7 +7,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
-/** 支持整体透明度淡入淡出的控件基类（开屏/关屏动画期间由屏幕统一驱动）。 */
 public abstract class FadingWidget extends AbstractWidget {
     private float alpha = 1f;
     private long lastFrameMs;
@@ -24,7 +23,6 @@ public abstract class FadingWidget extends AbstractWidget {
         return alpha;
     }
 
-    /** 本帧间隔（ms，clamped）——供控件内部 hover 平滑使用，每个 renderFading 里只调用一次 */
     protected final float frameDelta() {
         long now = Util.getMillis();
         float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);

@@ -78,6 +78,6 @@
   "ds_quickemotes.attr.third_person": "仅第三人称",
   "ds_quickemotes.attr.yes": "是",
   "ds_quickemotes.attr.no": "否",
-  "ds_quickemotes.attr.combo_count": "组合 · %s 个表情",
+  "ds_quickemotes.attr.combo_count": "组合 - %s 个表情",
   "ds_quickemotes.attr.unavailable": "（表情已失效）"
 }

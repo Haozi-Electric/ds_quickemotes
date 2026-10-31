@@ -20,11 +20,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 唯一直接接触 Dragon Survival 内部类的薄层，兼容 DS 1.21.1 v2.0.54+。
- * 只使用自 2.0 起结构稳定的 API（DragonEntity 实例方法 + SyncEmote/StopAllEmotes 包体），
- * 不使用 DragonSurvival.PROXY（2.0.9 起签名由 int playerId 改为 Player）。
- */
 public final class DSEmoteBridge {
     private DSEmoteBridge() { }
 
@@ -32,9 +27,7 @@ public final class DSEmoteBridge {
         return DragonStateProvider.isDragon(player);
     }
 
-    /** 玩家当前身体（body）对应的表情列表；挂在数据包注册表上，客户端已同步 */
     public static List<DragonEmote> emotesOf(final Player player) {
-        // 非龙状态下 body() 为 null
         if (!isDragon(player)) {
             return List.of();
         }
@@ -42,12 +35,10 @@ public final class DSEmoteBridge {
         return handler.body().value().emotes().value().emotes();
     }
 
-    /** 当前身体的注册表 ID（用于按身体区分页码记忆等）；不在注册表里时为 null */
     public static @Nullable ResourceLocation bodyIdOf(final Player player) {
         return DragonStateProvider.getData(player).body().unwrapKey().map(ResourceKey::location).orElse(null);
     }
 
-    /** 解析表情动画的实际时长（tick；GeckoLib 加载时已把秒 ×20）；动画不存在或龙实体缺失时返回 0 */
     public static double animationLengthTicks(final Player player, final DragonEmote emote) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null) {
@@ -56,16 +47,8 @@ public final class DSEmoteBridge {
         return AnimationUtils.animationDuration(DragonSurvivalClient.DRAGON_MODEL, dragon, emote.animationKey());
     }
 
-    /** 被挂起暂存的 DS 全局表情快捷键表（轮盘/编辑器期间） */
     private static @Nullable EmoteKeybinds suspendedKeybinds;
 
-    /**
-     * 挂起 DS 的全局表情快捷键：把整张 {@link DSEmoteKeybindings#EMOTE_KEYBINDS} 换成空表（原表暂存）。
-     * 原因：DS 的全局输入监听（DragonEmoteScreen.onKey）只排除了它自己的界面——
-     * 在任意其他界面（包括我们的轮盘）按下绑定的键/鼠标都会触发对应表情；
-     * 且其 beginPlayingEmote 的同实例 toggle 语义会与我们的点击逻辑相互抵消
-     * （例如把表情绑在鼠标左键上时，每次点击都会误触发并吞掉对同表情的点击）。
-     */
     public static void suspendEmoteKeybinds() {
         if (suspendedKeybinds == null) {
             suspendedKeybinds = DSEmoteKeybindings.EMOTE_KEYBINDS;
@@ -80,13 +63,11 @@ public final class DSEmoteBridge {
         }
     }
 
-    /** 当前龙种 ID（组合数据按龙种分文件存储） */
     public static @Nullable ResourceLocation speciesIdOf(final Player player) {
         ResourceKey<?> key = DragonStateProvider.getData(player).speciesKey();
         return key != null ? key.location() : null;
     }
 
-    /** 按 key 解析表情实例（优先 key()，回退 animationKey），用于组合 JSON 恢复 */
     public static @Nullable DragonEmote findEmote(final List<DragonEmote> emotes, final String key) {
         for (DragonEmote emote : emotes) {
             if (emote.key().equals(key) || emote.animationKey().equals(key)) {
@@ -96,7 +77,6 @@ public final class DSEmoteBridge {
         return null;
     }
 
-    /** 渲染用龙实体（与 DS 本体共用同一实例）；玩家尚未被渲染过时为 null */
     public static @Nullable DragonEntity dragonOf(final Player player) {
         return ClientDragonRenderer.getDragon(player);
     }
@@ -106,7 +86,6 @@ public final class DSEmoteBridge {
         return dragon != null && dragon.isPlayingEmote(emote);
     }
 
-    /** 当前正在播放的表情（按 DS 的 4 个槽位顺序，跳过空槽） */
     public static List<DragonEmote> activeEmotes(final Player player) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null) {
@@ -123,7 +102,6 @@ public final class DSEmoteBridge {
         return active;
     }
 
-    /** 启动组内未在播的表情（已在播的保持不变）。本地生效 + 广播包 */
     public static void startGroup(final Player player, final List<DragonEmote> emotes) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null) {
@@ -138,7 +116,6 @@ public final class DSEmoteBridge {
         }
     }
 
-    /** 停止组内在播的表情。本地生效 + 广播包 */
     public static void stopGroup(final Player player, final List<DragonEmote> emotes) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null) {
@@ -153,10 +130,6 @@ public final class DSEmoteBridge {
         }
     }
 
-    /**
-     * 组切换（单表情就是长度为 1 的组）：
-     * 组内全部在播 → 全部停止；否则 → 补齐未播的（已在播的保持不变）。
-     */
     public static void toggleGroup(final Player player, final List<DragonEmote> emotes) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null || emotes.isEmpty()) {
@@ -178,7 +151,6 @@ public final class DSEmoteBridge {
         }
     }
 
-    /** 停止全部表情（含广播包；DS 原版界面里的重置按钮漏发此包） */
     public static void stopAll(final Player player) {
         DragonEntity dragon = dragonOf(player);
         if (dragon == null) {

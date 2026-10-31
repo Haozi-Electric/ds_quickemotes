@@ -40,13 +40,11 @@ public final class WheelInputHandler {
         }
     }
 
-    /** 快捷键打开轮盘；修饰键状态一并记录，供之后最新键为快捷键时推导模式 */
     private static void openByModifier(final boolean fullWheelKey) {
         WheelMode trigger = fullWheelKey ? WheelMode.FULL : WheelMode.QUICK;
         open(trigger, modifierHeld());
     }
 
-    /** 直接查询物理按键状态（不用 KeyMapping.isDown，避免受冲突上下文影响） */
     private static boolean modifierHeld() {
         InputConstants.Key key = QuickEmoteKeybinds.MODIFIER.getKey();
         long window = Minecraft.getInstance().getWindow().getWindow();

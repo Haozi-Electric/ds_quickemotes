@@ -8,17 +8,12 @@ import net.minecraft.world.entity.player.Player;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 单表情属性行（轮盘属性面板与编辑器悬停提示共用；不含「使用中 / 强制循环中」状态行）。
- */
 public final class EmoteAttributeLines {
     public static List<Component> of(final Player player, final DragonEmote emote) {
         List<Component> lines = new ArrayList<>();
 
         lines.add(attr("loops", yesNo(emote.loops())));
 
-        // 时长：表情未显式配置时按动画实际长度解析（tick → 秒）。
-        // 静态姿势类动画（无 animation_length 且关键帧只在 0 点）会被 GeckoLib 标成哨兵值 → 显示「持续」
         double durationTicks = emote.duration();
         if (durationTicks == DragonEmote.NO_DURATION && player != null) {
             durationTicks = DSEmoteBridge.animationLengthTicks(player, emote);

@@ -3,7 +3,6 @@ package com.hoz.ds_quickemotes.client.wheel;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 会话内记忆每个轮盘（按 轮盘类型+身体 区分）上次关闭时的页码 */
 public final class WheelMemory {
     private static final Map<String, Integer> LAST_PAGE = new HashMap<>();
 

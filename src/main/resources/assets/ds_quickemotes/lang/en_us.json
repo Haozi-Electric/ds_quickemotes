@@ -78,6 +78,6 @@
   "ds_quickemotes.attr.third_person": "Third-person only",
   "ds_quickemotes.attr.yes": "Yes",
   "ds_quickemotes.attr.no": "No",
-  "ds_quickemotes.attr.combo_count": "Combo · %s emotes",
+  "ds_quickemotes.attr.combo_count": "Combo - %s emotes",
   "ds_quickemotes.attr.unavailable": "(Emote unavailable)"
 }
