@@ -23,6 +23,7 @@ public final class QuickEmotesConfig {
     public static final ModConfigSpec.IntValue PAGE_SIZE;
     public static final ModConfigSpec.EnumValue<LabelStyle> LABEL_STYLE;
     public static final ModConfigSpec.BooleanValue PREVIEW_LOCK;
+    public static final ModConfigSpec.BooleanValue CLICK_TO_STAY;
     /** 组合编辑器预览锁定（与轮盘的 PREVIEW_LOCK 独立） */
     public static final ModConfigSpec.BooleanValue EDITOR_PREVIEW_LOCK;
 
@@ -51,6 +52,12 @@ public final class QuickEmotesConfig {
                         + "(hover \"Cancel all emotes\" to reset)")
                 .translation("ds_quickemotes.configuration.wheel.previewLock")
                 .define("previewLock", false);
+        CLICK_TO_STAY = builder
+                .comment("Click to stay: a short press of the wheel key (under 250 ms, cursor not on any sector) "
+                        + "keeps the wheel open; press the same key again or Esc to close. "
+                        + "Long press keeps the original hold-to-select behaviour")
+                .translation("ds_quickemotes.configuration.wheel.clickToStay")
+                .define("clickToStay", true);
         builder.pop();
 
         builder.comment("Combo editor").translation("ds_quickemotes.configuration.editor").push("editor");

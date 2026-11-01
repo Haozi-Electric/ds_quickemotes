@@ -2,6 +2,7 @@ package com.hoz.ds_quickemotes.client.widget;
 
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -77,11 +78,18 @@ public class SimpleRow extends FadingWidget {
         } else {
             color = ARGB.srgbLerp(Math.max(hoverA, selected ? 1f : 0f), 0xFFD0D0D0, 0xFFFFFFFF);
         }
-        if (font.width(text) > maxWidth) {
-            text = font.plainSubstrByWidth(text, Math.max(0, maxWidth - 4)) + "…";
+        int textX = getX() + 8;
+        if (isHovered() && font.width(text) > maxWidth) {
+            Component styled = getMessage().copy().withStyle(style -> style.withColor(color));
+            ActiveTextCollector output = graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE);
+            output.acceptScrollingWithDefaultCenter(styled, textX, textX + maxWidth, getY(), getY() + getHeight());
+        } else {
+            if (font.width(text) > maxWidth) {
+                text = font.plainSubstrByWidth(text, Math.max(0, maxWidth - 4)) + "…";
+            }
+            graphics.text(font, text, textX, getY() + (getHeight() - 8) / 2,
+                    WheelAnim.mulAlpha(color, alpha()), false);
         }
-        graphics.text(font, text, getX() + 8, getY() + (getHeight() - 8) / 2,
-                WheelAnim.mulAlpha(color, alpha()), false);
 
         if (active && hoverArrow != null && hoverA > 0.05f) {
             VectorIcons.triangle(graphics, getX() + getWidth() - 12, getY() + (getHeight() - 8) / 2,
