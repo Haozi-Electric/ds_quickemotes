@@ -48,6 +48,11 @@ public class SimpleButton extends FadingWidget {
         int fill = active ? ARGB.srgbLerp(hoverA, WheelStyle.FILL, WheelStyle.FILL_HOVER) : WheelStyle.FILL;
         graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), WheelAnim.mulAlpha(fill, alpha()));
 
+        if (active && hoverA > 0.01f) {
+            Hairline.border(graphics, getX(), getY(), getWidth(), getHeight(),
+                    WheelAnim.mulAlpha(WheelStyle.BORDER, alpha() * hoverA));
+        }
+
         // 文字色插值用确定性不透明变体（WheelStyle.TEXT 的 alpha 位为 0，直接 lerp 会意外漂移）
         int color = active ? ARGB.srgbLerp(hoverA, 0xFFD0D0D0, 0xFFFFFFFF) : 0x808080;
         Component text = getMessage().copy().withStyle(style -> style.withColor(color));

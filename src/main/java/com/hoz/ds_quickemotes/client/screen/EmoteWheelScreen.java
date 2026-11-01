@@ -4,6 +4,7 @@ import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEm
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.QuickEmoteKeybinds;
 import com.hoz.ds_quickemotes.client.WheelMode;
+import com.hoz.ds_quickemotes.client.anim.SlideTween;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.client.preview.DragonPreview;
 import com.hoz.ds_quickemotes.client.util.EmoteAttributeLines;
@@ -15,6 +16,7 @@ import com.hoz.ds_quickemotes.combo.EmoteCombo;
 import com.hoz.ds_quickemotes.combo.EmoteComboStore;
 import com.hoz.ds_quickemotes.combo.ForceLoop;
 import com.hoz.ds_quickemotes.client.widget.FadingWidget;
+import com.hoz.ds_quickemotes.client.widget.Hairline;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
 import com.hoz.ds_quickemotes.client.widget.WheelStyle;
@@ -45,8 +47,9 @@ import java.util.List;
 public class EmoteWheelScreen extends Screen {
     /** 轮盘上方预留：顶部目标名称（1.5 倍字号） */
     private static final int TOP_RESERVE = 42;
-    /** 轮盘下方预留：页码 + 两行工具控件（26 + 18 + 3 + 18 + 余量） */
-    private static final int BOTTOM_RESERVE = 72;
+    /** 轮盘下方预留：页码 + 页条 + 两行工具控件 */
+    private static final int BOTTOM_RESERVE = 88;
+    private static final int PAGE_BAR_ACTIVE = 0xC8101010;
     /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
     private static final int EDIT_BUTTON_WIDTH = 120;
 
@@ -57,13 +60,22 @@ public class EmoteWheelScreen extends Screen {
     private boolean fullHeld;
     private boolean modifierHeld;
     private int page;
+    private float pageAnim;
+    private final SlideTween pageTween = new SlideTween();
+    private int pageTextTop;
+    private int pageBarX;
+    private int pageBarY;
+    private int pageBarWidth;
+    private int pageBarThumbWidth;
+    private boolean pageBarVisible;
+    private boolean draggingPageBar;
+    private int pageBarGrab;
+    private float pageDragProgress;
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
     /** 完整轮盘：把当前正在使用的表情存为新组合（快捷轮盘没有此按钮） */
     private SimpleButton saveComboButton;
-    /** 工具区（两行控件）的实际顶部位置（窗口过矮时会上提，页码据此避让） */
-    private int toolsTop;
 
     // 开屏/关屏动画（屏幕实例每轮新建 → 状态天然重置）
     private enum Phase { OPENING, OPEN, CLOSING }
@@ -151,6 +163,8 @@ public class EmoteWheelScreen extends Screen {
 
         wheelRadius = computeRadius();
         page = Mth.clamp(WheelMemory.get(memoryKey()), 0, pageCount() - 1);
+        pageAnim = page;
+        pageTween.snap(page);
 
         // 挂起 DS 全局表情快捷键：其监听在"非 DS 表情界面"的任意界面都会触发绑定表情
         // （例如绑定在鼠标左键上的表情会让每次点击都误触发、并干扰我们的同实例 toggle）
@@ -190,10 +204,17 @@ public class EmoteWheelScreen extends Screen {
 
         int rowWidth = info.getWidth() + gap + styleButton.getWidth() + gap + previewLock.getWidth();
         int rowX = width / 2 - rowWidth / 2;
-        // 底部兜底：窗口过矮（或半径倍率设得很大）时把工具区上提到屏幕内，保证始终可点
-        int toolsHeight = itemHeight + gap + itemHeight;
-        int rowY = Math.max(4, Math.min(bottomY + 26, height - toolsHeight - 4));
-        toolsTop = rowY;
+
+        int groupGap = 3;
+        int pageTextHeight = font.lineHeight;
+        int barHeight = 3;
+        int groupHeight = pageTextHeight + groupGap + barHeight + groupGap + itemHeight + groupGap + itemHeight;
+        int groupTop = Math.max(4, Math.min(bottomY + 4, height - groupHeight - 4));
+        pageTextTop = groupTop;
+        pageBarX = rowX;
+        pageBarY = groupTop + pageTextHeight + groupGap;
+        pageBarWidth = rowWidth;
+        int rowY = pageBarY + barHeight + groupGap;
 
         info.setPosition(rowX, rowY);
         rowX += info.getWidth() + gap;
@@ -206,7 +227,7 @@ public class EmoteWheelScreen extends Screen {
         int saveGap = gap;   // 与第一行控件间隙等宽
         int editWidth = splitEdit ? (rowWidth - saveGap) / 2 : rowWidth;
         int secondRowX = width / 2 - rowWidth / 2;
-        int secondRowY = rowY + itemHeight + gap;
+        int secondRowY = rowY + itemHeight + groupGap;
         SimpleButton editCombos = new SimpleButton(secondRowX, secondRowY, editWidth, itemHeight,
                 Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen()));
 
@@ -265,6 +286,8 @@ public class EmoteWheelScreen extends Screen {
         WheelMemory.set(memoryKey(), page);
         mode = next;
         page = Mth.clamp(WheelMemory.get(memoryKey()), 0, pageCount() - 1);
+        pageAnim = page;
+        pageTween.snap(page);
         rebuildToolWidgets();
 
         hoveredSector = -1;
@@ -537,6 +560,11 @@ public class EmoteWheelScreen extends Screen {
         long now = Util.getMillis();
         float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);
         lastFrameMs = now;
+        if (!draggingPageBar) {
+            pageTween.to(page, 500f);
+            pageTween.update(dt);
+            pageAnim = pageTween.value();
+        }
         updatePhase(now);
         if (finishingClose) {
             finishingClose = false;
@@ -674,16 +702,33 @@ public class EmoteWheelScreen extends Screen {
             renderInfoPanel(graphics, leftPanelRight, leftPanelRight - leftPanelLeft, lastPanelEntry);
         }
 
-        // 底部第一行：页码（与工具区对齐；工具区上提时页码跟随避让，全透明帧跳过）。
-        // 快捷轮盘没有组合时用引导文案代替页码（空盘不是出错）
+        pageBarVisible = false;
         if (openAlpha > 0.004f) {
-            int pageY = Math.max(2, Math.min(centerY + (int) wheelRadius + 12, toolsTop - 10));
             if (mode == WheelMode.QUICK && totalEntryCount() == 0) {
                 graphics.centeredText(font, Component.translatable("ds_quickemotes.wheel.quick_empty_hint"),
-                        centerX, pageY, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha));
+                        centerX, pageTextTop, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha));
             } else {
-                graphics.centeredText(font, (page + 1) + "/" + pageCount(), centerX, pageY,
+                int pages = pageCount();
+                graphics.centeredText(font, (page + 1) + "/" + pages, centerX, pageTextTop,
                         WheelAnim.mulAlpha(0xFFFFFF, openAlpha));
+                if (pages > 1) {
+                    int thumbWidth = Math.max(24, Math.round(pageBarWidth / (float) pages));
+                    float progress = draggingPageBar
+                            ? pageDragProgress
+                            : Mth.clamp(pageAnim / (pages - 1), 0f, 1f);
+                    float thumbX = pageBarX + (pageBarWidth - thumbWidth) * progress;
+                    boolean hover = draggingPageBar
+                            || (mouseX >= pageBarX && mouseX < pageBarX + pageBarWidth
+                            && mouseY >= pageBarY - 2 && mouseY < pageBarY + 5);
+
+                    graphics.fill(pageBarX, pageBarY, pageBarX + pageBarWidth, pageBarY + 3,
+                            WheelAnim.mulAlpha(0x30FFFFFF, openAlpha));
+                    Hairline.fill(graphics, thumbX, pageBarY, thumbWidth, 3,
+                            WheelAnim.mulAlpha(hover ? PAGE_BAR_ACTIVE : WheelStyle.FILL, openAlpha));
+
+                    pageBarThumbWidth = thumbWidth;
+                    pageBarVisible = true;
+                }
             }
         }
 
@@ -889,6 +934,21 @@ public class EmoteWheelScreen extends Screen {
     @Override
     public boolean mouseReleased(final MouseButtonEvent event) {
         int button = event.button();
+        if (draggingPageBar && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            int pages = pageCount();
+            if (pages > 1) {
+                int nearest = Mth.clamp(Math.round(pageDragProgress * (pages - 1)), 0, pages - 1);
+                float visual = Mth.clamp(pageDragProgress * (pages - 1), 0f, pages - 1);
+                if (nearest != page) {
+                    switchPage(nearest);
+                }
+                pageTween.snap(visual);
+                pageTween.to(page, 100f);
+                pageAnim = visual;
+            }
+            draggingPageBar = false;
+            return true;
+        }
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             draggingRotate = false;
             return true;
@@ -945,6 +1005,19 @@ public class EmoteWheelScreen extends Screen {
     public boolean mouseDragged(final MouseButtonEvent event, final double dragX, final double dragY) {
         int button = event.button();
         if (phase == Phase.CLOSING) {
+            return true;
+        }
+        if (draggingPageBar && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            int pages = pageCount();
+            int span = pageBarWidth - pageBarThumbWidth;
+            if (pages > 1 && span > 0) {
+                pageDragProgress = Mth.clamp((float) ((event.x() - pageBarGrab - pageBarX) / span), 0f, 1f);
+                float target = pageDragProgress * (pages - 1);
+                int nearest = Mth.clamp(Math.round(target), 0, pages - 1);
+                if (nearest != page && Math.abs(target - page) > 0.55f) {
+                    switchPage(nearest);
+                }
+            }
             return true;
         }
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
@@ -1012,6 +1085,28 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
 
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && pageBarVisible
+                && mouseX >= pageBarX && mouseX < pageBarX + pageBarWidth
+                && mouseY >= pageBarY - 2 && mouseY < pageBarY + 5) {
+            int pages = pageCount();
+            if (pages > 1) {
+                float progress = Mth.clamp(pageAnim / (pages - 1), 0f, 1f);
+                int thumbX = pageBarX + Math.round((pageBarWidth - pageBarThumbWidth) * progress);
+                if (mouseX >= thumbX && mouseX < thumbX + pageBarThumbWidth) {
+                    draggingPageBar = true;
+                    pageBarGrab = (int) mouseX - thumbX;
+                    pageDragProgress = Mth.clamp(pageAnim / (pages - 1), 0f, 1f);
+                } else {
+                    int span = pageBarWidth - pageBarThumbWidth;
+                    float ratio = span <= 0 ? 0f
+                            : Mth.clamp((float) ((mouseX - pageBarX - pageBarThumbWidth / 2.0) / span), 0f, 1f);
+                    switchPage(Mth.clamp(Math.round(ratio * (pages - 1)), 0, pages - 1));
+                    minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                }
+            }
+            return true;
+        }
+
         // 扇区点击 = 直接切换（左键=普通开关，右键=强制循环开关；编辑按钮的点击不会走到这里）。
         // 与其它交互区重叠时，扇区优先于预览拖拽。
         if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
@@ -1048,23 +1143,26 @@ public class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(final double mouseX, final double mouseY, final double scrollX, final double scrollY) {
-        if (phase == Phase.CLOSING) {
+        if (phase == Phase.CLOSING || draggingPageBar) {
             return true;
         }
         if (scrollY != 0 && pageCount() > 1) {
-            int next = Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1);
-            if (next != page) {
-                // 捕获旧页快照（几何 + 槽位动画值）用于 120ms 交叉淡化；楔形翻页后吸附目标
-                prevPageLayout = visualLayout();
-                prevPageScale = openScale;
-                prevPageSlots = buildSlots(currentLayout(), currentEntries());
-                pageT0 = Util.getMillis();
-                snapWedge = true;
-                page = next;
-            }
+            switchPage(Mth.clamp(page + (scrollY < 0 ? 1 : -1), 0, pageCount() - 1));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private void switchPage(final int next) {
+        if (next == page) {
+            return;
+        }
+        prevPageLayout = visualLayout();
+        prevPageScale = openScale;
+        prevPageSlots = buildSlots(currentLayout(), currentEntries());
+        pageT0 = Util.getMillis();
+        snapWedge = true;
+        page = next;
     }
 
     // ------------------------------------------------------------ 应用

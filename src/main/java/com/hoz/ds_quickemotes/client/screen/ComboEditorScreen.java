@@ -2,10 +2,12 @@ package com.hoz.ds_quickemotes.client.screen;
 
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.emotes.DragonEmote;
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
+import com.hoz.ds_quickemotes.client.anim.SlideTween;
 import com.hoz.ds_quickemotes.client.anim.WheelAnim;
 import com.hoz.ds_quickemotes.client.preview.DragonPreview;
 import com.hoz.ds_quickemotes.client.util.EmoteAttributeLines;
 import com.hoz.ds_quickemotes.client.widget.FadingWidget;
+import com.hoz.ds_quickemotes.client.widget.Hairline;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleRow;
 import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
@@ -48,6 +50,12 @@ public class ComboEditorScreen extends Screen {
     /** 成员面板 / 输入框 / 预览框之间的竖向间距 */
     private static final int STACK_GAP = 4;
     private static final int MEMBER_COUNT_HEIGHT = 12;
+    private static final int SCROLLBAR_WIDTH = 3;
+    private static final int SCROLLBAR_MIN_HEIGHT = 12;
+    private static final int SCROLLBAR_THUMB = 0x80A0AEBC;
+    private static final int SCROLLBAR_THUMB_ACTIVE = 0xD0D0DCE8;
+    private static final int HOVER_HIGHLIGHT = 0x802A3440;
+    private static final int SELECTED_HIGHLIGHT = 0xC02E4E68;
     /** 成员面板固定高度：标题 + 计数 + 4 行成员 + 内边距（保证 4 成员完整可见） */
     private static final int MEMBER_PANEL_HEIGHT = HEADER_HEIGHT + 2 + MEMBER_COUNT_HEIGHT
             + MAX_MEMBERS * ROW_HEIGHT + PANEL_PADDING;
@@ -100,6 +108,15 @@ public class ComboEditorScreen extends Screen {
     private float scroll;
     private float libraryScrollGoal;
     private float libraryScroll;
+    private float frameDt;
+    private final SlidingHighlight comboHover = new SlidingHighlight();
+    private final SlidingHighlight comboSelected = new SlidingHighlight();
+    private final SlidingHighlight memberHover = new SlidingHighlight();
+    private final SlidingHighlight libraryHover = new SlidingHighlight();
+    private boolean draggingComboScrollbar;
+    private boolean draggingLibraryScrollbar;
+    private int comboScrollbarGrab;
+    private int libraryScrollbarGrab;
 
     public ComboEditorScreen() {
         super(Component.translatable("ds_quickemotes.editor.title"));
@@ -318,7 +335,7 @@ public class ComboEditorScreen extends Screen {
                 String label = "· " + (emote != null ? emote.name().getString() : key);
                 SimpleRow row = new SimpleRow(0, 0, COLUMN_WIDTH - PANEL_PADDING * 2, ROW_HEIGHT,
                         Component.literal(label), () -> removeMember(key));
-                row.setHoverArrow("→");
+                row.setHoverArrow(SimpleRow.Arrow.RIGHT);
                 if (emote == null) {
                     row.setTextColorOverride(0xFFFF6B6B);
                     row.setHoverHint(Component.translatable("ds_quickemotes.editor.invalid_member"));
@@ -337,7 +354,7 @@ public class ComboEditorScreen extends Screen {
                 }
                 SimpleRow row = new SimpleRow(0, 0, COLUMN_WIDTH - PANEL_PADDING * 2, ROW_HEIGHT,
                         emote.name(), () -> addMember(emote.key()));
-                row.setHoverArrow("←");
+                row.setHoverArrow(SimpleRow.Arrow.LEFT);
                 if (full) {
                     row.active = false;
                     row.setHoverHint(Component.translatable("ds_quickemotes.editor.reason_full", MAX_MEMBERS));
@@ -412,6 +429,172 @@ public class ComboEditorScreen extends Screen {
                 && mouseY >= contentTop() && mouseY < bottom;
     }
 
+    private int rowWidth() {
+        return COLUMN_WIDTH - PANEL_PADDING * 2;
+    }
+
+    private int hoverIndex(final int top, final int bottom, final int count, final float scroll,
+                           final double mouseX, final double mouseY, final int left) {
+        if (mouseX < left || mouseX >= left + rowWidth() || mouseY < top || mouseY >= bottom) {
+            return -1;
+        }
+        int index = (int) ((mouseY - top + (int) scroll) / ROW_HEIGHT);
+        return index >= 0 && index < count ? index : -1;
+    }
+
+    private int scrollbarHitLeft(final int column) {
+        return columnLeft[column] + COLUMN_WIDTH - PANEL_PADDING;
+    }
+
+    private int scrollbarX(final int column) {
+        return scrollbarHitLeft(column) + 1;
+    }
+
+    private int scrollbarCount(final int column) {
+        return column == 0 ? combos.size() : libraryRows.size();
+    }
+
+    private boolean inScrollbar(final int column, final double mouseX, final double mouseY) {
+        return mouseX >= scrollbarHitLeft(column) && mouseX < scrollbarHitLeft(column) + PANEL_PADDING - 1
+                && mouseY >= contentTop() && mouseY < contentBottom();
+    }
+
+    private int scrollbarThumbHeight(final int content) {
+        int view = contentHeight();
+        return content <= view ? 0 : Math.max(SCROLLBAR_MIN_HEIGHT, Math.round(view * (float) view / content));
+    }
+
+    private int scrollbarThumbY(final int top, final int thumbHeight, final int content, final float scroll) {
+        return Math.round(scrollbarThumbYFloat(top, thumbHeight, content, scroll));
+    }
+
+    private float scrollbarThumbYFloat(final int top, final int thumbHeight, final int content, final float scroll) {
+        int view = contentHeight();
+        float max = Math.max(1f, content - view);
+        return top + (view - thumbHeight) * Mth.clamp(scroll / max, 0f, 1f);
+    }
+
+    private void drawScrollbar(final GuiGraphicsExtractor graphics, final int column, final int count,
+                               final float scroll, final int mouseX, final int mouseY, final float openAlpha) {
+        int content = count * ROW_HEIGHT;
+        int thumbHeight = scrollbarThumbHeight(content);
+        if (thumbHeight <= 0) {
+            return;
+        }
+        int x = scrollbarX(column);
+        float thumbY = scrollbarThumbYFloat(contentTop(), thumbHeight, content, scroll);
+        boolean active = inScrollbar(column, mouseX, mouseY)
+                || (column == 0 ? draggingComboScrollbar : draggingLibraryScrollbar);
+        Hairline.fill(graphics, x, thumbY, SCROLLBAR_WIDTH, thumbHeight,
+                WheelAnim.mulAlpha(active ? SCROLLBAR_THUMB_ACTIVE : SCROLLBAR_THUMB, openAlpha));
+        if (active) {
+            Hairline.border(graphics, x, Math.round(thumbY), SCROLLBAR_WIDTH, thumbHeight,
+                    WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
+        }
+    }
+
+    private boolean handleScrollbarClick(final int column, final double mouseX, final double mouseY) {
+        if (!inScrollbar(column, mouseX, mouseY)) {
+            return false;
+        }
+        int count = scrollbarCount(column);
+        int content = count * ROW_HEIGHT;
+        int thumbHeight = scrollbarThumbHeight(content);
+        if (thumbHeight <= 0) {
+            return false;
+        }
+        float current = column == 0 ? scroll : libraryScroll;
+        int thumbY = scrollbarThumbY(contentTop(), thumbHeight, content, current);
+        if (mouseY >= thumbY && mouseY < thumbY + thumbHeight) {
+            if (column == 0) {
+                draggingComboScrollbar = true;
+                comboScrollbarGrab = (int) mouseY - thumbY;
+            } else {
+                draggingLibraryScrollbar = true;
+                libraryScrollbarGrab = (int) mouseY - thumbY;
+            }
+            return true;
+        }
+        float max = Math.max(0f, content - contentHeight());
+        float next = mouseY < thumbY
+                ? Mth.clamp(current - contentHeight(), 0f, max)
+                : Mth.clamp(current + contentHeight(), 0f, max);
+        if (column == 0) {
+            scrollGoal = next;
+        } else {
+            libraryScrollGoal = next;
+        }
+        return true;
+    }
+
+    private void dragScrollbar(final int column, final double mouseY) {
+        int count = scrollbarCount(column);
+        int content = count * ROW_HEIGHT;
+        int thumbHeight = scrollbarThumbHeight(content);
+        if (thumbHeight <= 0) {
+            return;
+        }
+        int view = contentHeight();
+        int grab = column == 0 ? comboScrollbarGrab : libraryScrollbarGrab;
+        int thumbY = (int) mouseY - grab;
+        int span = view - thumbHeight;
+        float progress = span <= 0 ? 0f : Mth.clamp((thumbY - contentTop()) / (float) span, 0f, 1f);
+        float next = progress * Math.max(0f, content - view);
+        if (column == 0) {
+            scroll = next;
+            scrollGoal = next;
+        } else {
+            libraryScroll = next;
+            libraryScrollGoal = next;
+        }
+    }
+
+    private static final class SlidingHighlight {
+        private final SlideTween slide = new SlideTween();
+        private boolean positioned;
+        private float alpha;
+        private float targetAlpha;
+
+        private void setTarget(final int index, final boolean visible) {
+            if (index >= 0) {
+                if (positioned) {
+                    slide.to(index, 200f);
+                } else {
+                    slide.snap(index);
+                    positioned = true;
+                }
+            }
+            targetAlpha = visible && index >= 0 ? 1f : 0f;
+        }
+
+        private void reset() {
+            slide.snap(0f);
+            positioned = false;
+            alpha = 0f;
+            targetAlpha = 0f;
+        }
+
+        private void update(final float dt) {
+            slide.update(dt);
+            alpha = WheelAnim.smooth(alpha, targetAlpha, 90f, dt);
+        }
+
+        private void draw(final GuiGraphicsExtractor graphics, final int x, final int top, final float scroll,
+                          final int rowHeight, final int width, final int fillColor, final boolean bar,
+                          final float openAlpha) {
+            if (alpha <= 0.004f || !positioned) {
+                return;
+            }
+            float y = top + slide.value() * rowHeight - scroll;
+            Hairline.fill(graphics, x, y, width, rowHeight,
+                    WheelAnim.mulAlpha(fillColor, openAlpha * alpha));
+            if (bar) {
+                Hairline.fill(graphics, x, y, 2, rowHeight,
+                        WheelAnim.mulAlpha(WheelStyle.ACCENT, openAlpha * alpha));
+            }
+        }
+    }
+
     // ------------------------------------------------------------ 渲染
 
     @Override
@@ -425,6 +608,7 @@ public class ComboEditorScreen extends Screen {
         long now = Util.getMillis();
         float dt = lastFrameMs == 0L ? 0f : Mth.clamp(now - lastFrameMs, 0L, (long) WheelAnim.MAX_FRAME_MS);
         lastFrameMs = now;
+        frameDt = dt;
         float openAlpha = WheelAnim.easeOutCubic(Mth.clamp((now - openedAt) / WheelAnim.OPEN_MS, 0f, 1f));
         scroll = WheelAnim.smooth(scroll, scrollGoal, 60f, dt);
         libraryScroll = WheelAnim.smooth(libraryScroll, libraryScrollGoal, 60f, dt);
@@ -518,8 +702,8 @@ public class ComboEditorScreen extends Screen {
             int columnBottom = i == 1 ? memberPanelBottom : panelBottom;
             WheelStyle.panel(graphics, left, panelTop, right, columnBottom, fill, border);
             graphics.text(font, headers[i], left + PANEL_PADDING, panelTop + 5, headerColor, false);
-            graphics.fill(left + PANEL_PADDING, panelTop + HEADER_HEIGHT, right - PANEL_PADDING, panelTop + HEADER_HEIGHT + 1,
-                    WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha * 0.6f));
+            Hairline.hLine(graphics, left + PANEL_PADDING, panelTop + HEADER_HEIGHT, right - PANEL_PADDING,
+                    WheelAnim.mulAlpha(WheelStyle.BORDER, openAlpha));
         }
 
         if (selected >= 0 && selected < combos.size()) {
@@ -539,14 +723,24 @@ public class ComboEditorScreen extends Screen {
         int bottom = contentBottom();
 
         if (combos.isEmpty()) {
+            comboHover.reset();
+            comboSelected.reset();
             graphics.text(font, Component.translatable("ds_quickemotes.editor.empty_list"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
 
         boolean inside = overColumn(0, mouseX, mouseY);
+        int hovered = hoverIndex(top, bottom, comboRows.size(), scroll, mouseX, mouseY, left);
+        comboHover.setTarget(hovered, hovered >= 0);
+        comboHover.update(frameDt);
+        comboSelected.setTarget(selected, selected >= 0);
+        comboSelected.update(frameDt);
+
         int rowY = top - (int) scroll;
         graphics.enableScissor(columnLeft[0] + 1, top, columnLeft[0] + COLUMN_WIDTH - 1, bottom);
+        comboHover.draw(graphics, left, top, scroll, ROW_HEIGHT, rowWidth(), HOVER_HIGHLIGHT, false, openAlpha);
+        comboSelected.draw(graphics, left, top, scroll, ROW_HEIGHT, rowWidth(), SELECTED_HIGHLIGHT, true, openAlpha);
         for (int i = 0; i < comboRows.size(); i++) {
             SimpleRow row = comboRows.get(i);
             row.setX(left);
@@ -559,6 +753,7 @@ public class ComboEditorScreen extends Screen {
             rowY += ROW_HEIGHT;
         }
         graphics.disableScissor();
+        drawScrollbar(graphics, 0, combos.size(), scroll, mouseX, mouseY, openAlpha);
     }
 
     private void drawMembers(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY,
@@ -572,6 +767,7 @@ public class ComboEditorScreen extends Screen {
         int rowsTop = countY + MEMBER_COUNT_HEIGHT;
 
         if (selected < 0 || selected >= combos.size()) {
+            memberHover.reset();
             graphics.text(font, Component.translatable("ds_quickemotes.editor.select_hint"),
                     left, rowsTop, dim, false);
             return;
@@ -583,14 +779,21 @@ public class ComboEditorScreen extends Screen {
                 left, countY, WheelAnim.mulAlpha(WheelStyle.TEXT, openAlpha), false);
 
         if (memberRows.isEmpty()) {
+            memberHover.reset();
             graphics.text(font, Component.translatable("ds_quickemotes.editor.empty_members"),
                     left, rowsTop, dim, false);
             return;
         }
 
         boolean inside = overColumn(1, mouseX, mouseY);
+        int bottom = memberPanelBottom - PANEL_PADDING;
+        int hovered = hoverIndex(rowsTop, bottom, memberRows.size(), 0f, mouseX, mouseY, left);
+        memberHover.setTarget(hovered, hovered >= 0);
+        memberHover.update(frameDt);
+
         graphics.enableScissor(columnLeft[1] + 1, rowsTop,
-                columnLeft[1] + COLUMN_WIDTH - 1, memberPanelBottom - PANEL_PADDING);
+                columnLeft[1] + COLUMN_WIDTH - 1, bottom);
+        memberHover.draw(graphics, left, rowsTop, 0f, ROW_HEIGHT, rowWidth(), HOVER_HIGHLIGHT, false, openAlpha);
         int rowY = rowsTop;
         for (int i = 0; i < memberRows.size(); i++) {
             SimpleRow row = memberRows.get(i);
@@ -620,18 +823,25 @@ public class ComboEditorScreen extends Screen {
         int bottom = contentBottom();
 
         if (bodyEmotes.isEmpty()) {
+            libraryHover.reset();
             graphics.text(font, Component.translatable("ds_quickemotes.editor.no_body"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
         if (libraryRows.isEmpty()) {
+            libraryHover.reset();
             graphics.text(font, Component.translatable("ds_quickemotes.editor.select_hint"),
                     left, top + 2, WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha), false);
             return;
         }
 
         boolean inside = overColumn(2, mouseX, mouseY);
+        int hovered = hoverIndex(top, bottom, libraryRows.size(), libraryScroll, mouseX, mouseY, left);
+        libraryHover.setTarget(hovered, hovered >= 0);
+        libraryHover.update(frameDt);
+
         graphics.enableScissor(columnLeft[2] + 1, top, columnLeft[2] + COLUMN_WIDTH - 1, bottom);
+        libraryHover.draw(graphics, left, top, libraryScroll, ROW_HEIGHT, rowWidth(), HOVER_HIGHLIGHT, false, openAlpha);
         int rowY = top - (int) libraryScroll;
         for (int i = 0; i < libraryRows.size(); i++) {
             SimpleRow row = libraryRows.get(i);
@@ -648,6 +858,7 @@ public class ComboEditorScreen extends Screen {
             rowY += ROW_HEIGHT;
         }
         graphics.disableScissor();
+        drawScrollbar(graphics, 2, libraryRows.size(), libraryScroll, mouseX, mouseY, openAlpha);
     }
 
     // ------------------------------------------------------------ 输入
@@ -668,8 +879,9 @@ public class ComboEditorScreen extends Screen {
         }
 
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            // 点击会触发 rebuildRows 重建列表，命中后必须立即返回，避免并发修改。
-            // 列表行优先于预览拖拽（重叠时拖拽优先级最低）。
+            if (handleScrollbarClick(0, mouseX, mouseY) || handleScrollbarClick(2, mouseX, mouseY)) {
+                return true;
+            }
             if (overColumn(0, mouseX, mouseY)) {
                 for (SimpleRow row : comboRows) {
                     if (row.mouseClicked(event, doubleClick)) {
@@ -708,6 +920,14 @@ public class ComboEditorScreen extends Screen {
     @Override
     public boolean mouseDragged(final MouseButtonEvent event, final double dragX, final double dragY) {
         int button = event.button();
+        if (draggingComboScrollbar) {
+            dragScrollbar(0, event.y());
+            return true;
+        }
+        if (draggingLibraryScrollbar) {
+            dragScrollbar(2, event.y());
+            return true;
+        }
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             // 预览区内左键拖拽 = 旋转（与轮盘相同灵敏度）
             DragonPreview.addRotation((float) (-dragX / 5.0), (float) (-dragY / 5.0));
@@ -724,6 +944,11 @@ public class ComboEditorScreen extends Screen {
     @Override
     public boolean mouseReleased(final MouseButtonEvent event) {
         int button = event.button();
+        if (draggingComboScrollbar || draggingLibraryScrollbar) {
+            draggingComboScrollbar = false;
+            draggingLibraryScrollbar = false;
+            return true;
+        }
         if (draggingRotate && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             draggingRotate = false;
             return true;
