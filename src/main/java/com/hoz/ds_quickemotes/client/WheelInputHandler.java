@@ -41,9 +41,10 @@ public final class WheelInputHandler {
         }
     }
 
-    /** 修饰键 + 快捷轮盘键 = 完整轮盘；否则按该键自身的轮盘类型 */
+    /** 快捷键打开轮盘；修饰键状态一并记录，供之后最新键为快捷键时推导模式 */
     private static void openByModifier(final boolean fullWheelKey) {
-        open(fullWheelKey || modifierHeld() ? WheelMode.FULL : WheelMode.QUICK);
+        WheelMode trigger = fullWheelKey ? WheelMode.FULL : WheelMode.QUICK;
+        open(trigger, modifierHeld());
     }
 
     /** 直接查询物理按键状态（不用 KeyMapping.isDown，避免受冲突上下文影响） */
@@ -68,7 +69,7 @@ public final class WheelInputHandler {
                 && DSEmoteBridge.isDragon(player);
     }
 
-    private static void open(final WheelMode mode) {
-        Minecraft.getInstance().setScreen(new EmoteWheelScreen(mode));
+    private static void open(final WheelMode initialTrigger, final boolean modifierHeld) {
+        Minecraft.getInstance().setScreen(new EmoteWheelScreen(initialTrigger, modifierHeld));
     }
 }
