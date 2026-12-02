@@ -425,6 +425,18 @@ public class ComboEditorScreen extends Screen {
                 && mouseY >= contentTop() && mouseY < bottom;
     }
 
+    /** 三栏面板区（含中栏成员列表与名称行，不含预览区）：龙模型交互在栏内一律不生效。 */
+    private boolean inColumns(final double mouseX, final double mouseY) {
+        for (int i = 0; i < 3; i++) {
+            int bottom = i == 1 ? inputBottom : panelBottom;
+            if (mouseX >= columnLeft[i] && mouseX < columnLeft[i] + COLUMN_WIDTH
+                    && mouseY >= panelTop && mouseY < bottom) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private int rowWidth() {
         return COLUMN_WIDTH - PANEL_PADDING * 2;
     }
@@ -898,9 +910,10 @@ public class ComboEditorScreen extends Screen {
             }
         }
 
-        // 最低优先级：其余交互都没消费时，左键旋转、右键平移（全屏生效）
+        // 最低优先级：栏外按下时左键旋转、右键平移；拖拽过程中可经过三栏
         if (previewVisible
-                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                && !inColumns(mouseX, mouseY)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 draggingRotate = true;
             } else {
@@ -954,20 +967,10 @@ public class ComboEditorScreen extends Screen {
         return super.mouseReleased(event);
     }
 
-    private boolean inPreviewArea(final double mouseX, final double mouseY) {
-        return mouseX >= columnLeft[1] && mouseX < columnLeft[1] + COLUMN_WIDTH
-                && mouseY >= dragonTop && mouseY < dragonBottom;
-    }
-
     @Override
     public boolean mouseScrolled(final double mouseX, final double mouseY, final double scrollX, final double scrollY) {
         if (scrollY == 0) {
             return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-        }
-        // 预览区内滚轮 = 缩放（列表滚动仍走下面的列判定）
-        if (previewVisible && inPreviewArea(mouseX, mouseY)) {
-            previewZoom = Mth.clamp((float) (previewZoom * Math.pow(1.1, scrollY)), 0.5f, 2.5f);
-            return true;
         }
         if (overColumn(0, mouseX, mouseY)) {
             float maxScroll = Math.max(0f, combos.size() * ROW_HEIGHT - contentHeight());
@@ -977,6 +980,11 @@ public class ComboEditorScreen extends Screen {
         if (overColumn(2, mouseX, mouseY)) {
             float maxScroll = Math.max(0f, libraryRows.size() * ROW_HEIGHT - contentHeight());
             libraryScrollGoal = Mth.clamp(libraryScrollGoal - (float) scrollY * 14f, 0f, maxScroll);
+            return true;
+        }
+        // 滚轮按位置生效：栏外缩放预览；栏内不碰龙模型
+        if (previewVisible && !inColumns(mouseX, mouseY)) {
+            previewZoom = Mth.clamp((float) (previewZoom * Math.pow(1.1, scrollY)), 0.5f, 2.5f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
