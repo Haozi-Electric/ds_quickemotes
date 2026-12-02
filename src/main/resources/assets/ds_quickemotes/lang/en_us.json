@@ -29,6 +29,8 @@
   "ds_quickemotes.configuration.editor.tooltip": "Combo editor options",
   "ds_quickemotes.configuration.editor.previewLock": "Editor preview lock",
   "ds_quickemotes.configuration.editor.previewLock.tooltip": "Keep the preview active after the mouse is moved away",
+  "ds_quickemotes.configuration.editor.autoCollapse": "Auto-collapse side columns when narrow",
+  "ds_quickemotes.configuration.editor.autoCollapse.tooltip": "When the window cannot fit all three columns, the right column is collapsed on open; when only one column fits, both side columns are collapsed. Use the triangle buttons beside the middle column to expand or collapse manually",
 
   "ds_quickemotes.combo.default_name": "Custom Combo",
 

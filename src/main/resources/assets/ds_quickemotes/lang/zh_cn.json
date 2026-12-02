@@ -29,6 +29,8 @@
   "ds_quickemotes.configuration.editor.tooltip": "组合编辑器相关选项",
   "ds_quickemotes.configuration.editor.previewLock": "编辑器预览锁定",
   "ds_quickemotes.configuration.editor.previewLock.tooltip": "鼠标移走后保持预览",
+  "ds_quickemotes.configuration.editor.autoCollapse": "宽度不足时自动折叠侧栏",
+  "ds_quickemotes.configuration.editor.autoCollapse.tooltip": "窗口放不下三栏时，打开编辑器默认折叠右栏；只够放一栏时两侧全部折叠。之后可用中栏两侧的三角按钮手动展开/收起",
 
   "ds_quickemotes.combo.default_name": "自定义表情组合",
 
