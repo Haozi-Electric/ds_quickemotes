@@ -11,6 +11,7 @@ import com.hoz.ds_quickemotes.client.widget.Hairline;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleRow;
 import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
+import com.hoz.ds_quickemotes.client.widget.VectorIcons;
 import com.hoz.ds_quickemotes.client.widget.WheelStyle;
 import com.hoz.ds_quickemotes.combo.EmoteCombo;
 import com.hoz.ds_quickemotes.combo.EmoteComboStore;
@@ -56,6 +57,11 @@ public class ComboEditorScreen extends Screen {
     private static final int MEMBER_PANEL_HEIGHT = HEADER_HEIGHT + 2 + MEMBER_COUNT_HEIGHT
             + MAX_MEMBERS * ROW_HEIGHT + PANEL_PADDING;
 
+    private static final int COLLAPSE_BUTTON_WIDTH = 10;
+    private static final int COLLAPSE_BUTTON_HEIGHT = 24;
+    private static final int THREE_COLUMNS_WIDTH = COLUMN_WIDTH * 3 + COLUMN_GAP * 2;
+    private static final int TWO_COLUMNS_WIDTH = COLUMN_WIDTH * 2 + COLUMN_GAP;
+
     private final long openedAt = Util.getMillis();
     private long lastFrameMs;
 
@@ -75,6 +81,9 @@ public class ComboEditorScreen extends Screen {
     private int dragonTop;
     private int dragonBottom;
     private boolean previewVisible;
+    private boolean leftCollapsed;
+    private boolean rightCollapsed;
+    private boolean columnsInitialized;
 
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
@@ -89,7 +98,11 @@ public class ComboEditorScreen extends Screen {
     private boolean draggingPan;
 
     private float previewZoom = 1f;
+    private SimpleButton createButton;
     private SimpleButton deleteButton;
+    private SimpleButton cancelButton;
+    private SimpleButton doneButton;
+    private SimpleToggle previewLockToggle;
     private EditBox nameBox;
     private boolean syncingName;
 
@@ -127,11 +140,6 @@ public class ComboEditorScreen extends Screen {
         bodyEmotes = player != null ? DSEmoteBridge.emotesOf(player) : List.of();
         selected = combos.isEmpty() ? -1 : Mth.clamp(selected, 0, combos.size() - 1);
 
-        int total = COLUMN_WIDTH * 3 + COLUMN_GAP * 2;
-        int left = width / 2 - total / 2;
-        for (int i = 0; i < 3; i++) {
-            columnLeft[i] = left + i * (COLUMN_WIDTH + COLUMN_GAP);
-        }
         panelTop = 44;
         panelBottom = panelTop + Math.max(90, Math.min(220, height - panelTop - 72));
 
@@ -144,18 +152,27 @@ public class ComboEditorScreen extends Screen {
         dragonBottom = panelBottom;
         previewVisible = dragonBottom - dragonTop >= 20;
 
-        SimpleButton create = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
+        if (!columnsInitialized) {
+            columnsInitialized = true;
+            if (QuickEmotesConfig.AUTO_COLLAPSE_COLUMNS.get()) {
+                if (width < TWO_COLUMNS_WIDTH) {
+                    leftCollapsed = true;
+                    rightCollapsed = true;
+                } else if (width < THREE_COLUMNS_WIDTH) {
+                    rightCollapsed = true;
+                }
+            }
+        }
+        layoutColumns();
+
+        createButton = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.new"), this::createCombo);
-        create.setPosition(columnLeft[0], bottomY);
         deleteButton = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.delete"), this::deleteCombo);
-        deleteButton.setPosition(columnLeft[0] + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
-        SimpleButton cancel = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
+        cancelButton = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.cancel"), this::onClose);
-        cancel.setPosition(columnLeft[2], bottomY);
-        SimpleButton done = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
+        doneButton = new SimpleButton(0, 0, BOTTOM_BUTTON_WIDTH, 18,
                 Component.translatable("ds_quickemotes.editor.done"), this::commitAndClose);
-        done.setPosition(columnLeft[2] + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
 
         nameBox = new EditBox(font, columnLeft[1] + 6, inputY + 5,
                 NAME_BOX_WIDTH - 12, 13, Component.empty());
@@ -165,7 +182,7 @@ public class ComboEditorScreen extends Screen {
         nameBox.setTextColorUneditable(0x8A9098);
         nameBox.setResponder(this::onNameChanged);
 
-        SimpleToggle previewLock = new SimpleToggle(
+        previewLockToggle = new SimpleToggle(
                 columnLeft[1] + NAME_BOX_WIDTH + BOTTOM_BUTTON_GAP, inputY, LOCK_BUTTON_WIDTH,
                 Component.translatable("ds_quickemotes.editor.lock_preview"),
                 QuickEmotesConfig.EDITOR_PREVIEW_LOCK.get(),
@@ -173,23 +190,24 @@ public class ComboEditorScreen extends Screen {
                     QuickEmotesConfig.EDITOR_PREVIEW_LOCK.set(checked);
                     QuickEmotesConfig.SPEC.save();
                 });
-        previewLock.setTooltip(Tooltip.create(
+        previewLockToggle.setTooltip(Tooltip.create(
                 Component.translatable("ds_quickemotes.editor.lock_preview_tooltip")));
 
-        addRenderableWidget(create);
+        addRenderableWidget(createButton);
         addRenderableWidget(deleteButton);
-        addRenderableWidget(cancel);
-        addRenderableWidget(done);
+        addRenderableWidget(cancelButton);
+        addRenderableWidget(doneButton);
         addRenderableWidget(nameBox);
-        addRenderableWidget(previewLock);
+        addRenderableWidget(previewLockToggle);
 
         hudWidgets.clear();
-        hudWidgets.add(create);
+        hudWidgets.add(createButton);
         hudWidgets.add(deleteButton);
-        hudWidgets.add(cancel);
-        hudWidgets.add(done);
-        hudWidgets.add(previewLock);
+        hudWidgets.add(cancelButton);
+        hudWidgets.add(doneButton);
+        hudWidgets.add(previewLockToggle);
 
+        layoutColumnWidgets();
         rebuildRows();
     }
 
@@ -396,6 +414,9 @@ public class ComboEditorScreen extends Screen {
     }
 
     private boolean overColumn(final int column, final double mouseX, final double mouseY) {
+        if ((column == 0 && leftCollapsed) || (column == 2 && rightCollapsed)) {
+            return false;
+        }
         int bottom = column == 1 ? Math.min(contentBottom(), memberPanelBottom - PANEL_PADDING) : contentBottom();
         return mouseX >= columnLeft[column] && mouseX < columnLeft[column] + COLUMN_WIDTH
                 && mouseY >= contentTop() && mouseY < bottom;
@@ -404,6 +425,9 @@ public class ComboEditorScreen extends Screen {
     /** 三栏面板区（含中栏成员列表与名称行，不含预览区）：龙模型交互在栏内一律不生效。 */
     private boolean inColumns(final double mouseX, final double mouseY) {
         for (int i = 0; i < 3; i++) {
+            if ((i == 0 && leftCollapsed) || (i == 2 && rightCollapsed)) {
+                continue;
+            }
             int bottom = i == 1 ? inputBottom : panelBottom;
             if (mouseX >= columnLeft[i] && mouseX < columnLeft[i] + COLUMN_WIDTH
                     && mouseY >= panelTop && mouseY < bottom) {
@@ -411,6 +435,90 @@ public class ComboEditorScreen extends Screen {
             }
         }
         return false;
+    }
+
+    /** 按折叠状态重新居中剩余栏位；折叠的栏位移出屏幕外，避免命中判定误触。 */
+    private void layoutColumns() {
+        int visible = 1 + (leftCollapsed ? 0 : 1) + (rightCollapsed ? 0 : 1);
+        int group = visible * COLUMN_WIDTH + (visible - 1) * COLUMN_GAP;
+        int x = (width - group) / 2;
+        if (leftCollapsed) {
+            columnLeft[0] = -10_000;
+        } else {
+            columnLeft[0] = x;
+            x += COLUMN_WIDTH + COLUMN_GAP;
+        }
+        columnLeft[1] = x;
+        x += COLUMN_WIDTH + COLUMN_GAP;
+        columnLeft[2] = rightCollapsed ? -10_000 : x;
+    }
+
+    private void layoutColumnWidgets() {
+        nameBox.setPosition(columnLeft[1] + 6, inputY + 5);
+        previewLockToggle.setPosition(columnLeft[1] + NAME_BOX_WIDTH + BOTTOM_BUTTON_GAP, inputY);
+
+        createButton.visible = !leftCollapsed;
+        deleteButton.visible = !leftCollapsed;
+        if (!leftCollapsed) {
+            createButton.setPosition(columnLeft[0], bottomY);
+            deleteButton.setPosition(columnLeft[0] + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
+        }
+
+        int rightAnchor = rightCollapsed ? columnLeft[1] : columnLeft[2];
+        cancelButton.setPosition(rightAnchor, bottomY);
+        doneButton.setPosition(rightAnchor + COLUMN_WIDTH - BOTTOM_BUTTON_WIDTH, bottomY);
+    }
+
+    private boolean collapsible() {
+        return width < THREE_COLUMNS_WIDTH;
+    }
+
+    private boolean showColumnToggles() {
+        return collapsible() || leftCollapsed || rightCollapsed;
+    }
+
+    private int toggleTop() {
+        return panelTop + (panelBottom - panelTop - COLLAPSE_BUTTON_HEIGHT) / 2;
+    }
+
+    private int leftToggleX() {
+        return Mth.clamp(columnLeft[1] - COLLAPSE_BUTTON_WIDTH, 0, width - COLLAPSE_BUTTON_WIDTH);
+    }
+
+    private int rightToggleX() {
+        return Mth.clamp(columnLeft[1] + COLUMN_WIDTH, 0, width - COLLAPSE_BUTTON_WIDTH);
+    }
+
+    private boolean insideToggle(final int x, final int y, final double mouseX, final double mouseY) {
+        return mouseX >= x && mouseX < x + COLLAPSE_BUTTON_WIDTH
+                && mouseY >= y && mouseY < y + COLLAPSE_BUTTON_HEIGHT;
+    }
+
+    private void drawColumnToggles(final GuiGraphics graphics, final int mouseX, final int mouseY,
+                                   final float openAlpha) {
+        if (!showColumnToggles()) {
+            return;
+        }
+        int top = toggleTop();
+        int leftX = leftToggleX();
+        int rightX = rightToggleX();
+        boolean leftHover = insideToggle(leftX, top, mouseX, mouseY);
+        boolean rightHover = insideToggle(rightX, top, mouseX, mouseY);
+
+        if (leftHover) {
+            graphics.fill(leftX, top, leftX + COLLAPSE_BUTTON_WIDTH, top + COLLAPSE_BUTTON_HEIGHT,
+                    WheelAnim.mulAlpha(HOVER_HIGHLIGHT, openAlpha));
+        }
+        if (rightHover) {
+            graphics.fill(rightX, top, rightX + COLLAPSE_BUTTON_WIDTH, top + COLLAPSE_BUTTON_HEIGHT,
+                    WheelAnim.mulAlpha(HOVER_HIGHLIGHT, openAlpha));
+        }
+
+        int arrowY = top + (COLLAPSE_BUTTON_HEIGHT - 8) / 2;
+        VectorIcons.triangle(graphics, leftX + (COLLAPSE_BUTTON_WIDTH - 4) / 2, arrowY, 4, 8,
+                !leftCollapsed, WheelAnim.mulAlpha(leftHover ? 0xFFFFFFFF : 0xFFB8C4CE, openAlpha));
+        VectorIcons.triangle(graphics, rightX + (COLLAPSE_BUTTON_WIDTH - 4) / 2, arrowY, 4, 8,
+                rightCollapsed, WheelAnim.mulAlpha(rightHover ? 0xFFFFFFFF : 0xFFB8C4CE, openAlpha));
     }
 
     private int rowWidth() {
@@ -478,6 +586,9 @@ public class ComboEditorScreen extends Screen {
     }
 
     private boolean handleScrollbarClick(final int column, final double mouseX, final double mouseY) {
+        if ((column == 0 && leftCollapsed) || (column == 2 && rightCollapsed)) {
+            return false;
+        }
         if (!inScrollbar(column, mouseX, mouseY)) {
             return false;
         }
@@ -619,6 +730,7 @@ public class ComboEditorScreen extends Screen {
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
+        drawColumnToggles(graphics, mouseX, mouseY, openAlpha);
 
         if (tooltipHint != null) {
             graphics.renderTooltip(font, tooltipHint, Optional.empty(), mouseX, mouseY);
@@ -670,6 +782,9 @@ public class ComboEditorScreen extends Screen {
         int headerColor = WheelAnim.mulAlpha(WheelStyle.TEXT_DIM, openAlpha);
 
         for (int i = 0; i < 3; i++) {
+            if ((i == 0 && leftCollapsed) || (i == 2 && rightCollapsed)) {
+                continue;
+            }
             int left = columnLeft[i];
             int right = left + COLUMN_WIDTH;
 
@@ -688,6 +803,11 @@ public class ComboEditorScreen extends Screen {
     private void drawComboList(final GuiGraphics graphics, final int mouseX, final int mouseY,
                                final float partialTick, final float openAlpha) {
         if (openAlpha <= 0.004f) {
+            return;
+        }
+        if (leftCollapsed) {
+            comboHover.reset();
+            comboSelected.reset();
             return;
         }
         int left = columnLeft[0] + PANEL_PADDING;
@@ -790,6 +910,10 @@ public class ComboEditorScreen extends Screen {
         if (openAlpha <= 0.004f) {
             return;
         }
+        if (rightCollapsed) {
+            libraryHover.reset();
+            return;
+        }
         int left = columnLeft[2] + PANEL_PADDING;
         int top = contentTop();
         int bottom = contentBottom();
@@ -838,6 +962,23 @@ public class ComboEditorScreen extends Screen {
         // 点击输入框以外的地方 = 失去焦点（必须清屏幕级焦点：容器对"同一对象"重复 setFocused 会直接跳过）
         if (nameBox != null && getFocused() == nameBox && !nameBox.isMouseOver(mouseX, mouseY)) {
             setFocused(null);
+        }
+
+        // 折叠/展开按钮（栏间空隙处；极窄时可能压在控件上，优先响应）
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && showColumnToggles()) {
+            int top = toggleTop();
+            if (insideToggle(leftToggleX(), top, mouseX, mouseY)) {
+                leftCollapsed = !leftCollapsed;
+                layoutColumns();
+                layoutColumnWidgets();
+                return true;
+            }
+            if (insideToggle(rightToggleX(), top, mouseX, mouseY)) {
+                rightCollapsed = !rightCollapsed;
+                layoutColumns();
+                layoutColumnWidgets();
+                return true;
+            }
         }
 
         if (super.mouseClicked(mouseX, mouseY, button)) {

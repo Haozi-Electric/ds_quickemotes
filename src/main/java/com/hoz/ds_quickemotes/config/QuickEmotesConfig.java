@@ -27,6 +27,8 @@ public final class QuickEmotesConfig {
 
     public static final ModConfigSpec.BooleanValue EDITOR_PREVIEW_LOCK;
 
+    public static final ModConfigSpec.BooleanValue AUTO_COLLAPSE_COLUMNS;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
@@ -65,6 +67,11 @@ public final class QuickEmotesConfig {
                 .comment("Editor preview lock: keep the last preview after the mouse leaves an emote/combo")
                 .translation("ds_quickemotes.configuration.editor.previewLock")
                 .define("previewLock", false);
+        AUTO_COLLAPSE_COLUMNS = builder
+                .comment("Auto-collapse the side columns when the window is too narrow to fit all three "
+                        + "(collapse the right column when only two fit; collapse both when only one fits)")
+                .translation("ds_quickemotes.configuration.editor.autoCollapse")
+                .define("autoCollapse", true);
         builder.pop();
 
         SPEC = builder.build();
