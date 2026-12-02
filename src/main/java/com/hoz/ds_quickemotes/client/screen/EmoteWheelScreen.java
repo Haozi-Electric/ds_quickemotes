@@ -195,7 +195,7 @@ public class EmoteWheelScreen extends Screen {
         int gap = 3;
         int itemHeight = 18;
 
-        SimpleButton info = new IconButton(0, 0, itemHeight, itemHeight, INFO_ICON, itemHeight - 2, () -> { });
+        SimpleButton info = new IconButton(0, 0, itemHeight, itemHeight, INFO_ICON, 10, () -> { });
         info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
                 mode == WheelMode.QUICK ? "ds_quickemotes.wheel.info_tooltip_quick" : "ds_quickemotes.wheel.info_tooltip_full")));
 
