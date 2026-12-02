@@ -76,10 +76,6 @@ public class ComboEditorScreen extends Screen {
     private int dragonBottom;
     private boolean previewVisible;
 
-    private int previewAnchorX;
-    private int previewAnchorY;
-    private float previewScale;
-
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
     private final List<SimpleRow> libraryRows = new ArrayList<>();
@@ -630,11 +626,11 @@ public class ComboEditorScreen extends Screen {
             return;
         }
 
-        previewScale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
-        previewAnchorX = columnLeft[1] + COLUMN_WIDTH / 2;
-        previewAnchorY = bottom - 4;
+        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
+        int anchorX = columnLeft[1] + COLUMN_WIDTH / 2;
+        int anchorY = bottom - 4;
         DragonPreview.setTarget(player, previewTarget);
-        DragonPreview.render(graphics, player, partialTick, previewAnchorX, previewAnchorY, previewScale);
+        DragonPreview.render(graphics, player, partialTick, anchorX, anchorY, scale);
     }
 
     private List<DragonEmote> emotesOfCombo(final EmoteCombo combo) {
@@ -862,8 +858,7 @@ public class ComboEditorScreen extends Screen {
         }
 
         if (previewVisible
-                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                && DragonPreview.isMouseOverModel(previewAnchorX, previewAnchorY, previewScale, mouseX, mouseY)) {
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 draggingRotate = true;
             } else {

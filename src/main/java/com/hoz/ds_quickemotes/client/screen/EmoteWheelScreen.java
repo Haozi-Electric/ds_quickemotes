@@ -127,9 +127,6 @@ public class EmoteWheelScreen extends Screen {
 
     private boolean previewVisible;
 
-    private int previewAnchorX;
-    private int previewAnchorY;
-    private float previewScale;
     private boolean draggingRotate;
     private boolean draggingPan;
 
@@ -598,12 +595,12 @@ public class EmoteWheelScreen extends Screen {
                 DragonPreview.setTarget(player, previewTarget);
             }
 
-            previewAnchorX = (rightPanelLeft + rightPanelRight) / 2;
-            previewAnchorY = sideTop + sideHeight - 18;
-            previewScale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
+            int anchorX = (rightPanelLeft + rightPanelRight) / 2;
+            int anchorY = sideTop + sideHeight - 18;
+            float scale = Mth.clamp((rightPanelRight - rightPanelLeft) * 0.4f, 20f, 45f);
 
-            previewScale *= 0.9f + 0.1f * openAlpha;
-            DragonPreview.render(graphics, player, partialTick, previewAnchorX, previewAnchorY, previewScale);
+            scale *= 0.9f + 0.1f * openAlpha;
+            DragonPreview.render(graphics, player, partialTick, anchorX, anchorY, scale);
         }
 
         float pageBlend = WheelAnim.easeOutCubic(Mth.clamp((now - pageT0) / WheelAnim.PAGE_MS, 0f, 1f));
@@ -1054,8 +1051,7 @@ public class EmoteWheelScreen extends Screen {
         if (previewVisible
                 && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
                 && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button)
-                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)
-                && DragonPreview.isMouseOverModel(previewAnchorX, previewAnchorY, previewScale, mouseX, mouseY)) {
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 draggingRotate = true;
             } else {

@@ -71,17 +71,7 @@ public final class DragonPreview {
         panY = 0;
     }
 
-    public static boolean isMouseOverModel(final int anchorX, final int anchorY, final float scale,
-                                           final double mouseX, final double mouseY) {
-        double centerX = anchorX + panX;
-        double feetY = anchorY + panY;
-        double halfWidth = Math.max(12.0, scale * 2.6);
-        double top = feetY - scale * 4.5;
-        double bottom = feetY + scale * 0.5;
-        return mouseX >= centerX - halfWidth && mouseX <= centerX + halfWidth
-                && mouseY >= top && mouseY <= bottom;
-    }
-
+    
     public static void setTarget(final Player player, final List<DragonEmote> realEmotes) {
         ensure(player);
 
