@@ -868,9 +868,9 @@ public class ComboEditorScreen extends Screen {
         double mouseX = event.x();
         double mouseY = event.y();
         int button = event.button();
-        // 点击输入框以外的地方 = 失去焦点
-        if (nameBox != null && nameBox.isFocused() && !nameBox.isMouseOver(mouseX, mouseY)) {
-            nameBox.setFocused(false);
+        // 点击输入框以外的地方 = 失去焦点（必须清屏幕级焦点：容器对"同一对象"重复 setFocused 会直接跳过）
+        if (nameBox != null && getFocused() == nameBox && !nameBox.isMouseOver(mouseX, mouseY)) {
+            setFocused(null);
         }
 
         // 底部按钮优先
