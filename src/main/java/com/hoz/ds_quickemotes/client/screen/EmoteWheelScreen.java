@@ -17,6 +17,7 @@ import com.hoz.ds_quickemotes.combo.EmoteComboStore;
 import com.hoz.ds_quickemotes.combo.ForceLoop;
 import com.hoz.ds_quickemotes.client.widget.FadingWidget;
 import com.hoz.ds_quickemotes.client.widget.Hairline;
+import com.hoz.ds_quickemotes.client.widget.IconButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleButton;
 import com.hoz.ds_quickemotes.client.widget.SimpleToggle;
 import com.hoz.ds_quickemotes.client.widget.WheelStyle;
@@ -52,6 +53,7 @@ public class EmoteWheelScreen extends Screen {
     private static final int PAGE_BAR_ACTIVE = 0xC8101010;
 
     private static final long TAP_MS = 250L;
+    private static final Identifier INFO_ICON = Identifier.fromNamespaceAndPath("ds_quickemotes", "textures/gui/info.png");
     /** 「编辑表情组合」按钮宽度（同时作为悬浮模式下两侧元素与轮盘的标准间距） */
     private static final int EDIT_BUTTON_WIDTH = 120;
 
@@ -189,11 +191,11 @@ public class EmoteWheelScreen extends Screen {
         int bottomY = height / 2 + (int) wheelRadius;
 
         // 工具区（矩形排版、元素几何空隙等宽）：
-        // 第一行 [ⓘ][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
+        // 第一行 [信息][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
         int gap = 3;
         int itemHeight = 18;
 
-        SimpleButton info = new SimpleButton(0, 0, itemHeight, itemHeight, Component.literal("ⓘ"), () -> { });
+        SimpleButton info = new IconButton(0, 0, itemHeight, itemHeight, INFO_ICON, itemHeight - 2, () -> { });
         info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
                 mode == WheelMode.QUICK ? "ds_quickemotes.wheel.info_tooltip_quick" : "ds_quickemotes.wheel.info_tooltip_full")));
 
