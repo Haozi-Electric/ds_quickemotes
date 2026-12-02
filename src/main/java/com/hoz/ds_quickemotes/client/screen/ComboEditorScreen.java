@@ -174,8 +174,8 @@ public class ComboEditorScreen extends Screen {
                 NAME_BOX_WIDTH - 12, 13, Component.empty());
         nameBox.setBordered(false);
         nameBox.setMaxLength(48);
-        nameBox.setTextColor(0xFFFFFF);
-        nameBox.setTextColorUneditable(0x8A9098);
+        nameBox.setTextColor(0xFFFFFFFF);
+        nameBox.setTextColorUneditable(0xFF8A9098);
         nameBox.setResponder(this::onNameChanged);
 
         // 右侧 1/3：编辑器预览锁定（独立配置项，不影响轮盘预览）
