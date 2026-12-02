@@ -35,7 +35,3 @@ repo/
 
 # Dragon Survival jar must never be redistributed (All Rights Reserved license)
 libs/
-
-# Local tooling / agent files, never publish
-.claude/
-CLAUDE.md
