@@ -101,21 +101,7 @@ public final class DragonPreview {
         panY = 0;
     }
 
-    /**
-     * 模型在屏幕上的粗略命中区：以脚底锚点为基准，按当前缩放给龙的躯干/翅膀留出包围盒。
-     * 拖拽起点用它判定；其他 UI 元素应在调用前优先消费点击。
-     */
-    public static boolean isMouseOverModel(final int anchorX, final int anchorY, final float scale,
-                                           final double mouseX, final double mouseY) {
-        double centerX = anchorX + panX;
-        double feetY = anchorY + panY;
-        double halfWidth = Math.max(12.0, scale * 2.6);
-        double top = feetY - scale * 4.5;
-        double bottom = feetY + scale * 0.5;
-        return mouseX >= centerX - halfWidth && mouseX <= centerX + halfWidth
-                && mouseY >= top && mouseY <= bottom;
-    }
-
+    
     /** 悬停目标变化时调用（emotes 为空 = 站桩）；内部按 key 去重并复用正在播放的实例 */
     public static void setTarget(final Player player, final List<DragonEmote> realEmotes) {
         ensure(player);

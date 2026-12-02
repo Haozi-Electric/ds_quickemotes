@@ -79,11 +79,7 @@ public class ComboEditorScreen extends Screen {
     private int dragonTop;
     private int dragonBottom;
     private boolean previewVisible;
-    /** 模型脚底锚点/当前缩放（上一帧渲染值，用于模型命中判定） */
-    private int previewAnchorX;
-    private int previewAnchorY;
-    private float previewScale;
-
+    
     private final List<SimpleRow> comboRows = new ArrayList<>();
     private final List<SimpleRow> memberRows = new ArrayList<>();
     private final List<SimpleRow> libraryRows = new ArrayList<>();
@@ -661,13 +657,12 @@ public class ComboEditorScreen extends Screen {
         }
 
         // 与轮盘预览同款：1.21.1 的尺寸公式，再乘区域内的滚轮缩放系数
-        previewScale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
-        previewAnchorX = columnLeft[1] + COLUMN_WIDTH / 2;
-        previewAnchorY = bottom - 4;
+        float scale = Mth.clamp(areaHeight / 3.4f, 12f, 40f) * previewZoom * (0.9f + 0.1f * openAlpha);
+        int anchorY = bottom - 4;
         DragonPreview.setTarget(player, previewTarget);
         DragonPreview.render(graphics, player, partialTick,
                 columnLeft[1], top, columnLeft[1] + COLUMN_WIDTH, bottom,
-                previewAnchorY, previewScale);
+                anchorY, scale);
     }
 
     /** 组合 → 预览用的表情列表（跳过失效/重复项，顺序与轮盘实际应用一致：组合成员自上而下） */
@@ -903,10 +898,9 @@ public class ComboEditorScreen extends Screen {
             }
         }
 
-        // 模型上按下：左键开始旋转、右键开始平移；命中区随模型平移，可拖到屏幕任意位置
+        // 最低优先级：其余交互都没消费时，左键旋转、右键平移（全屏生效）
         if (previewVisible
-                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                && DragonPreview.isMouseOverModel(previewAnchorX, previewAnchorY, previewScale, mouseX, mouseY)) {
+                && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 draggingRotate = true;
             } else {
