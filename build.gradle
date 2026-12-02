@@ -91,10 +91,10 @@ dependencies {
         compileOnly files(sortedDsJars.first())
         localRuntime files(sortedDsJars.last())
     } else {
-        throw new GradleException(
-                "未找到 Dragon Survival 26.1.2 jar。请先从 " +
-                "C:/Users/HAOZi/Desktop/mod源/DragonSurvival-26.1 构建 2.1.0（编译基线）和最新版，" +
-                "并把 DragonSurvival-26.1.2-*.jar 放入 libs/。")
+        // 无本地 jar（如 CI）：回退到 CurseMaven。compileOnly 用 CF 上最老的 26.1.2 版本作基线，
+        // localRuntime 用最新版（2.1.1-beta / 2.1.11-beta）。
+        compileOnly "curse.maven:dragons-survival-420799:8574481"
+        localRuntime "curse.maven:dragons-survival-420799:9948000"
     }
 }
 
