@@ -23,21 +23,21 @@ import java.util.List;
 
 /**
  * 轮盘矢量渲染（无贴图，纯三角网格）。
- * 图层自底向顶：扇区背景（径向排布=均匀暗色；悬浮排布=每扇区角向浅→深渐变）
+ * 图层自底向顶：扇区背景（两种排布统一为深浅交替实色）
  * → 悬停高亮扇区 → 外环指示灯弧 → 文字。
  * 所有角度为屏幕坐标角度（0°=正右，顺时针），与 {@link WheelLayout#sectorAt} 一致。
  */
 public final class WheelRenderer {
-    /** 均匀暗色底（径向排布使用） */
+    /** 通用暗色基准（其他控件复用） */
     public static final int COLOR_BACKGROUND = 0x80101010;
-    /** 指示灯亮起的扇区底色更暗（径向排布，更不透明 + 更黑） */
-    public static final int COLOR_BACKGROUND_ACTIVE = 0xB00A0A0A;
-    /** 「取消所有表情」扇区底色单独调白一点点（叠在暗色底上） */
-    public static final int COLOR_CANCEL_TINT = 0x20FFFFFF;
-    /** 悬浮排布下每扇区背景的角向渐变：起始边（浅）→ 终到边（深） */
-    public static final int COLOR_SECTOR_GRADIENT_LIGHT = 0x80262626;
+    /** 亮灯扇区底色（径向排布） */
+    public static final int COLOR_BACKGROUND_ACTIVE = 0x98080808;
+    /** 「取消所有表情」扇区底色 */
+    public static final int COLOR_CANCEL_BACKGROUND = 0x80606060;
+    /** 表情扇区交替底色：深端 / 浅端 */
     public static final int COLOR_SECTOR_GRADIENT_DARK = 0x800C0C0C;
-    /** 悬浮排布下亮灯扇区：取消渐变，统一用比渐变暗端更深的实色 */
+    public static final int COLOR_SECTOR_GRADIENT_LIGHT = 0x80202020;
+    /** 悬浮排布下亮灯扇区 */
     public static final int COLOR_SECTOR_ACTIVE_FLOATING = 0x90040404;
     /** 悬停高亮：浅蓝 */
     public static final int COLOR_HIGHLIGHT = 0xFF00B2FF;
@@ -52,14 +52,13 @@ public final class WheelRenderer {
 
     private static final int TEXT_COLOR = 0xFFFFFFFF;
     private static final float TEXT_MIN_SCALE = 0.4f;
-    private static final float TEXT_MAX_SCALE = 1.2f;
-    /** 达到该缩放即视为「够读」，不再尝试更多行 */
-    private static final float TEXT_COMFORT_SCALE = 0.9f;
+    private static final float TEXT_DEFAULT_SCALE = 1.0f;
     private static final int TEXT_MAX_LINES = 3;
     /** 断行拆进词中间时的代价（让拆行优先落在词与词之间） */
     private static final double TEXT_BREAK_PENALTY = 8;
     /** 文字与内外边缘的径向留白 */
     private static final double TEXT_PADDING = 6;
+    private static final double TEXT_EDGE_MARGIN = 0.5;
 
     /** 指示灯状态：熄灭 / 条目全部在播（黄） / 部分在播（橙） / 强制循环（红） */
     public enum IndicatorState { OFF, FULL, PARTIAL, FORCED }
@@ -88,33 +87,21 @@ public final class WheelRenderer {
         final int textColor = WheelAnim.mulAlpha(TEXT_COLOR, alpha);
         List<Quad> quads = new ArrayList<>();
 
-        // 扇区背景（逐扇区绘制：指示灯强度越高底色越暗，平滑过渡）
+        // 扇区背景：两种排布统一为深浅交替实色；指示灯强度越高底色越暗，平滑过渡
+        boolean floatingStyle = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
+        int activeColor = floatingStyle ? COLOR_SECTOR_ACTIVE_FLOATING : COLOR_BACKGROUND_ACTIVE;
+
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
             float intensity = slots.size() > sector ? slots.get(sector).indicatorIntensity() : 0f;
-            double startDeg = layout.startAngleDeg(sector);
-            double endDeg = layout.endAngleDeg(sector);
-
-            if (labelStyle == QuickEmotesConfig.LabelStyle.FLOATING) {
-                // 角向浅→深渐变；亮灯时两停靠点都向「更暗更实」的实色收敛（强度 1 = 完全实色）
-                int light = ARGB.srgbLerp(intensity, COLOR_SECTOR_GRADIENT_LIGHT, COLOR_SECTOR_ACTIVE_FLOATING);
-                int dark = ARGB.srgbLerp(intensity, COLOR_SECTOR_GRADIENT_DARK, COLOR_SECTOR_ACTIVE_FLOATING);
-                emitGradientAnnulus(quads, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, WheelAnim.mulAlpha(light, alpha), WheelAnim.mulAlpha(dark, alpha));
-            } else {
-                int background = ARGB.srgbLerp(intensity, COLOR_BACKGROUND, COLOR_BACKGROUND_ACTIVE);
-                emitAnnulus(quads, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, WheelAnim.mulAlpha(background, alpha));
-            }
+            int background = ARGB.srgbLerp(intensity, sectorBaseColor(sector, layout.sectorCount()), activeColor);
+            emitAnnulus(quads, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
+                    layout.startAngleDeg(sector), layout.endAngleDeg(sector),
+                    WheelAnim.mulAlpha(background, alpha));
         }
 
-        // 取消扇区保持平坦暗底（随后叠加白提亮）
         emitAnnulus(quads, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
                 layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
-                WheelAnim.mulAlpha(COLOR_BACKGROUND, alpha));
-
-        emitAnnulus(quads, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
-                WheelAnim.mulAlpha(COLOR_CANCEL_TINT, alpha));
+                WheelAnim.mulAlpha(COLOR_CANCEL_BACKGROUND, alpha));
 
         // 悬停高亮：单个楔形平滑滑向目标扇区（角度由屏幕动画驱动），颜色蓝↔红平滑过渡
         if (hoverAlpha > 0.004f) {
@@ -201,6 +188,12 @@ public final class WheelRenderer {
         }
     }
 
+    /** 从「取消所有表情」扇区逆时针数，表情扇区按深-浅-深-浅交替。 */
+    private static int sectorBaseColor(final int sector, final int sectorCount) {
+        int stepsCounterClockwise = sectorCount - 1 - sector;
+        return (stepsCounterClockwise & 1) == 0 ? COLOR_SECTOR_GRADIENT_DARK : COLOR_SECTOR_GRADIENT_LIGHT;
+    }
+
     /** 环形扇区网格（单色；三角化：每步一个环形四边形，最多 4° 一步） */
     private static void emitAnnulus(final List<Quad> quads, final int centerX, final int centerY,
                                     final double innerRadius, final double outerRadius,
@@ -215,29 +208,6 @@ public final class WheelRenderer {
             emitQuad(quads, centerX, centerY, innerRadius, outerRadius,
                     (float) Math.cos(angle), (float) Math.sin(angle),
                     (float) Math.cos(next), (float) Math.sin(next), argb, argb);
-            angle = next;
-        }
-    }
-
-    /** 环形扇区网格（角向渐变：起始边色 → 终到边色） */
-    private static void emitGradientAnnulus(final List<Quad> quads, final int centerX, final int centerY,
-                                            final double innerRadius, final double outerRadius,
-                                            final double startDeg, final double endDeg,
-                                            final int fromArgb, final int toArgb) {
-        double span = endDeg - startDeg;
-        int steps = Math.max(1, (int) Math.ceil(span / 4.0));
-        double step = Math.toRadians(span / steps);
-        double angle = Math.toRadians(startDeg);
-
-        for (int i = 0; i < steps; i++) {
-            double next = angle + step;
-            float tA = i / (float) steps;
-            float tB = (i + 1) / (float) steps;
-            emitQuad(quads, centerX, centerY, innerRadius, outerRadius,
-                    (float) Math.cos(angle), (float) Math.sin(angle),
-                    (float) Math.cos(next), (float) Math.sin(next),
-                    ARGB.srgbLerp(tA, fromArgb, toArgb),
-                    ARGB.srgbLerp(tB, fromArgb, toArgb));
             angle = next;
         }
     }
@@ -309,24 +279,19 @@ public final class WheelRenderer {
     }
 
     /**
-     * 径向文字：
-     * 依次尝试 1→2→3 行——拆行时最小化「最长行宽度」并优先在词间断行；
-     * 行数增加后若字号达到「够读」阈值即停止，最终取所有可行候选中字号最大者；
-     * 候选还需通过切向堆叠空间检查（行数×行高×字号 不超过扇区内端弦长）。
-     * 右半圈（|中心角|<90°）从内向外读、正立；左半圈整体旋转 180°，从外向内读。
+     * 径向文字：水平排布。
+     * 依次尝试 1→2→3 行，优先在默认字号下换行；仍放不下才缩小字号，最后省略。
+     * 文本块不再固定在扇区正中：沿角平分线搜索最优半径，使其同时贴近环带与扇区夹角边界。
      */
     private static void drawSectorText(final GuiGraphicsExtractor graphics, final WheelLayout layout,
                                        final int centerX, final int centerY,
                                        final int sector, final String label, final int textColor,
                                        final float geometryScale) {
         Font font = Minecraft.getInstance().font;
-        double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
-        boolean flipped = Math.cos(centerRad) < 0;
 
-        double innerRadius = layout.centerHoleRadius() + TEXT_PADDING;
-        double outerRadius = layout.bandInnerRadius() - TEXT_PADDING;
-        double available = outerRadius - innerRadius;
-        if (available <= 0) {
+        double actualInner = layout.centerHoleRadius() + TEXT_PADDING;
+        double actualOuter = layout.bandInnerRadius() - TEXT_PADDING;
+        if (actualOuter <= actualInner) {
             return;
         }
 
@@ -335,63 +300,56 @@ public final class WheelRenderer {
         float fitFactor = Math.max(geometryScale, 0.05f);
         double nominalInner = layout.centerHoleRadius() / fitFactor + TEXT_PADDING;
         double nominalOuter = layout.bandInnerRadius() / fitFactor - TEXT_PADDING;
-        double nominalAvailable = nominalOuter - nominalInner;
-        if (nominalAvailable <= 0) {
+        if (nominalOuter <= nominalInner) {
             return;
         }
-        FittedText fitted = fitText(font, label, nominalAvailable, nominalInner, layout.sectorDegrees());
-        List<String> lines = fitted.lines();
+
+        double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
+        double halfAngle = Math.toRadians(Math.min(layout.sectorDegrees(), 180.0)) / 2.0;
+        FittedText fitted = fitHorizontal(font, label, nominalInner, nominalOuter, centerRad, halfAngle);
         float scale = fitted.scale() * fitFactor;
-        double blockHeight = lines.size() * font.lineHeight * scale;
+
+        List<String> lines = fitted.lines();
+        double anchorRadius = fitted.radius() * fitFactor;
+        double anchorX = centerX + Math.cos(centerRad) * anchorRadius;
+        double anchorY = centerY + Math.sin(centerRad) * anchorRadius;
 
         var pose = graphics.pose();
         pose.pushMatrix();
-        pose.translate(centerX, centerY);
-        pose.rotate(flipped ? (float) (centerRad + Math.PI) : (float) centerRad);
+        pose.translate((float) anchorX, (float) anchorY);
+        pose.scale(scale, scale);
 
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-
-            // 截断判定用名义几何（与 fitText 一致），避免开/关屏动画期间正常标签短暂省略
-            if (font.width(line) * fitted.scale() > nominalAvailable + 1.0e-3) {
-                String ellipsis = "…";
-                int maxWidth = (int) Math.floor(nominalAvailable / fitted.scale()) - font.width(ellipsis);
-                if (maxWidth > 0) {
-                    line = font.plainSubstrByWidth(line, maxWidth) + ellipsis;
-                }
-            }
-
-            double lineWidth = font.width(line) * scale;
-            double halfGap = (available - lineWidth) / 2.0;
-
-            // 未翻转：笔向朝外，起点 = 内缘 + 居中偏移；翻转：笔向朝内（坐标为负半径）
-            double along = flipped ? -(outerRadius - halfGap) : innerRadius + halfGap;
-            double across = -blockHeight / 2.0 + i * font.lineHeight * scale;
-
-            pose.pushMatrix();
-            pose.translate((float) along, (float) across);
-            pose.scale(scale, scale);
-            graphics.text(font, line, 0, 0, textColor, true);
-            pose.popMatrix();
+        double y = -lines.size() * font.lineHeight / 2.0;
+        for (String line : lines) {
+            graphics.text(font, line, (int) Math.round(-font.width(line) / 2.0), (int) Math.round(y),
+                    textColor, true);
+            y += font.lineHeight;
         }
 
         pose.popMatrix();
     }
 
-    private record FittedText(List<String> lines, float scale) { }
+    private record FittedText(List<String> lines, float scale, double radius) { }
 
-    /** 选出字号最大（同时满足空间约束）的行数方案 */
-    private static FittedText fitText(final Font font, final String label, final double available,
-                                      final double innerRadius, final double sectorDegrees) {
-        FittedText best = null;
-        // 含空白的短语优先尝试换行：不同字体（如 ModernUI 的 TTF）字宽不同，单行可能刚好达到
-        // 舒适阈值而跳过换行，导致同一名字在不同字体下排版不一致。单行已达最大字号时仍不拆。
-        boolean preferWrap = label.chars().anyMatch(Character::isWhitespace);
+    private record Placement(float scale, double radius) { }
+
+    private static FittedText fitHorizontal(final Font font, final String label,
+                                            final double rInner, final double rOuter,
+                                            final double centerRad, final double halfAngle) {
+        double ux = Math.cos(centerRad);
+        double uy = Math.sin(centerRad);
+        double cosHalf = Math.cos(halfAngle);
+        double cosHalfSq = cosHalf * cosHalf;
+        double desired = centroidRadius(rInner, rOuter, halfAngle);
+
+        FittedText wrapped = null;
+        FittedText shrunk = null;
+        Placement fallback = null;
 
         for (int lineCount = 1; lineCount <= TEXT_MAX_LINES; lineCount++) {
             List<String> lines = splitBalanced(font, label, lineCount);
             if (lines.size() != lineCount) {
-                break; // 文本太短，拆不出这么多行
+                break;
             }
 
             int widest = 1;
@@ -399,30 +357,154 @@ public final class WheelRenderer {
                 widest = Math.max(widest, font.width(line));
             }
 
-            float scale = (float) Mth.clamp(available / widest, TEXT_MIN_SCALE, TEXT_MAX_SCALE);
+            Placement placement = bestPlacement(font, widest, lineCount * font.lineHeight,
+                    rInner, rOuter, ux, uy, cosHalfSq, desired);
 
-            // 切向堆叠空间检查（按内端弦长：扇区内缘最窄处，行堆叠不能越过相邻扇区）；
-            // 扇区数=1（空轮盘）时角度为 360°，sin(180°)=0 会让弦长退化为 0 → 钳到 ≤180°
-            double chordDegrees = Math.min(sectorDegrees, 180.0);
-            double chord = 2 * innerRadius * Math.sin(Math.toRadians(chordDegrees) / 2);
-            if (lineCount * font.lineHeight * scale > chord) {
-                continue;
+            if (placement.scale() >= TEXT_DEFAULT_SCALE) {
+                if (wrapped == null) {
+                    wrapped = new FittedText(lines, TEXT_DEFAULT_SCALE, placement.radius());
+                }
+            } else if (placement.scale() >= TEXT_MIN_SCALE) {
+                if (shrunk == null || placement.scale() > shrunk.scale() * 1.03f) {
+                    shrunk = new FittedText(lines, placement.scale(), placement.radius());
+                }
             }
 
-            if (best == null || scale > best.scale()) {
-                best = new FittedText(lines, scale);
-            }
-
-            if (scale >= TEXT_MAX_SCALE) {
-                break; // 已到最大字号，不需要再拆
-            }
-            // 含空白的短语至少尝试一次换行，避免不同字体字宽差异导致排版不一致
-            if ((!preferWrap || lineCount > 1) && scale >= TEXT_COMFORT_SCALE) {
-                break; // 已经够读了
+            if (fallback == null || placement.scale() > fallback.scale()) {
+                fallback = placement;
             }
         }
 
-        return best != null ? best : new FittedText(List.of(label), TEXT_MIN_SCALE);
+        if (wrapped != null) {
+            return wrapped;
+        }
+        if (shrunk != null) {
+            return shrunk;
+        }
+
+        int chars = (int) Math.floor(font.width(label) * fallback.scale() / TEXT_MIN_SCALE) - font.width("…");
+        String clipped = chars > 0 ? font.plainSubstrByWidth(label, chars) + "…" : label;
+        return new FittedText(List.of(clipped), TEXT_MIN_SCALE, fallback.radius());
+    }
+
+    private static Placement bestPlacement(final Font font, final int widest, final double blockHeight,
+                                           final double rInner, final double rOuter,
+                                           final double ux, final double uy, final double cosHalfSq,
+                                           final double desired) {
+        double lo = rInner + 1.0;
+        double hi = rOuter - 1.0;
+        if (hi <= lo) {
+            return new Placement(0f, (rInner + rOuter) * 0.5);
+        }
+
+        final double invPhi = 0.6180339887498949;
+        double c = hi - invPhi * (hi - lo);
+        double d = lo + invPhi * (hi - lo);
+        float fc = maxScaleAt(widest, blockHeight, c, ux, uy, cosHalfSq, rInner, rOuter);
+        float fd = maxScaleAt(widest, blockHeight, d, ux, uy, cosHalfSq, rInner, rOuter);
+
+        for (int i = 0; i < 22; i++) {
+            if (fc > fd) {
+                hi = d;
+                d = c;
+                fd = fc;
+                c = hi - invPhi * (hi - lo);
+                fc = maxScaleAt(widest, blockHeight, c, ux, uy, cosHalfSq, rInner, rOuter);
+            } else {
+                lo = c;
+                c = d;
+                fc = fd;
+                d = lo + invPhi * (hi - lo);
+                fd = maxScaleAt(widest, blockHeight, d, ux, uy, cosHalfSq, rInner, rOuter);
+            }
+        }
+
+        double radius = (lo + hi) * 0.5;
+        float scale = maxScaleAt(widest, blockHeight, radius, ux, uy, cosHalfSq, rInner, rOuter);
+
+        // 接近默认字号时，在峰值附近找一个能真正按默认字号放下的位置，避免亚像素缩放
+        if (scale >= TEXT_DEFAULT_SCALE - 0.01f) {
+            final double halfWindow = 1.5;
+            for (int i = 0; i <= 30; i++) {
+                double candidate = radius - halfWindow + 2.0 * halfWindow * i / 30.0;
+                if (candidate >= rInner && candidate <= rOuter
+                        && fitsAt(widest, blockHeight, TEXT_DEFAULT_SCALE, candidate,
+                        ux, uy, cosHalfSq, rInner, rOuter)) {
+                    scale = TEXT_DEFAULT_SCALE;
+                    radius = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (fitsAt(widest, blockHeight, Math.min(scale, TEXT_DEFAULT_SCALE), desired,
+                ux, uy, cosHalfSq, rInner, rOuter)) {
+            radius = desired;
+        }
+
+        return new Placement(scale, radius);
+    }
+
+    private static float maxScaleAt(final int widest, final double blockHeight, final double radius,
+                                    final double ux, final double uy, final double cosHalfSq,
+                                    final double rInner, final double rOuter) {
+        if (fitsAt(widest, blockHeight, TEXT_DEFAULT_SCALE, radius, ux, uy, cosHalfSq, rInner, rOuter)) {
+            return TEXT_DEFAULT_SCALE;
+        }
+
+        float low = 0f;
+        float high = TEXT_DEFAULT_SCALE;
+        for (int i = 0; i < 12; i++) {
+            float mid = (low + high) * 0.5f;
+            if (fitsAt(widest, blockHeight, mid, radius, ux, uy, cosHalfSq, rInner, rOuter)) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    }
+
+    private static boolean fitsAt(final int widest, final double blockHeight, final float scale,
+                                  final double anchorRadius, final double ux, final double uy,
+                                  final double cosHalfSq, final double rInner, final double rOuter) {
+        return rectFits(ux * anchorRadius, uy * anchorRadius,
+                widest * scale / 2.0 + TEXT_EDGE_MARGIN,
+                blockHeight * scale / 2.0 + TEXT_EDGE_MARGIN,
+                ux, uy, cosHalfSq, rInner, rOuter);
+    }
+
+    /** 水平文本块的四角都必须落在环带内，且位于扇区夹角内。 */
+    private static boolean rectFits(final double cx, final double cy,
+                                    final double halfWidth, final double halfHeight,
+                                    final double ux, final double uy, final double cosHalfSq,
+                                    final double rInner, final double rOuter) {
+        double minRadiusSq = rInner * rInner;
+        double maxRadiusSq = rOuter * rOuter;
+
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                double x = cx + sx * halfWidth;
+                double y = cy + sy * halfHeight;
+                double radiusSq = x * x + y * y;
+                if (radiusSq < minRadiusSq || radiusSq > maxRadiusSq) {
+                    return false;
+                }
+
+                double dot = x * ux + y * uy;
+                if (dot < 0 || dot * dot < radiusSq * cosHalfSq) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static double centroidRadius(final double rInner, final double rOuter, final double halfAngle) {
+        double angle = Math.max(halfAngle, 1.0e-4);
+        double radial = (2.0 / 3.0) * (rOuter * rOuter * rOuter - rInner * rInner * rInner)
+                / (rOuter * rOuter - rInner * rInner);
+        return radial * Math.sin(angle) / angle;
     }
 
     /**
