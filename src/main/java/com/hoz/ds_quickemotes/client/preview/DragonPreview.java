@@ -26,6 +26,7 @@ import software.bernie.geckolib.animation.RawAnimation;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 public final class DragonPreview {
@@ -122,7 +123,7 @@ public final class DragonPreview {
         pose.mulPose(rotation);
 
         ResourceLocation animationResource = DragonSurvivalClient.DRAGON_MODEL.getAnimationResource(dragon);
-        if (lastAnimationResource != null && !lastAnimationResource.equals(animationResource)) {
+        if (!Objects.equals(lastAnimationResource, animationResource)) {
             if (!currentTarget.isEmpty()) {
                 reapplyTarget();
             } else if (dragon.mainAnimationController != null) {
@@ -186,10 +187,32 @@ public final class DragonPreview {
 
                 controllers.remove("main");
                 AnimationController<DragonEntity> idleMain = new AnimationController<>(this, "main", 2, state -> {
+                    Player previewPlayer = getPlayer();
+                    if (previewPlayer != null && DragonStateProvider.getData(previewPlayer).refreshBody) {
+                        state.getController().forceAnimationReset();
+                    }
+
+                    boolean lockHead = false;
+                    boolean lockTail = false;
+                    boolean nonBlend = false;
                     for (DragonEmote emote : getCurrentlyPlayingEmotes()) {
                         if (emote != null && !emote.blend()) {
-                            return PlayState.STOP;
+                            nonBlend = true;
+                            lockHead |= emote.locksHead();
+                            lockTail |= emote.locksTail();
                         }
+                    }
+                    neckLocked = lockHead;
+                    tailLocked = lockTail;
+
+                    if (nonBlend) {
+                        state.getController().stop();
+                        return PlayState.STOP;
+                    }
+
+                    // 动画资源未就绪时 GeckoLib 会保留同一 raw 动画，导致之后 setAndContinue 被跳过
+                    if (state.getController().getCurrentAnimation() == null) {
+                        state.resetCurrentAnimation();
                     }
                     return state.setAndContinue(IDLE_RAW);
                 });

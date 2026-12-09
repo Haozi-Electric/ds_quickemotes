@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,11 +19,11 @@ import java.util.List;
 public final class WheelRenderer {
     public static final int COLOR_BACKGROUND = 0x80101010;
 
-    public static final int COLOR_BACKGROUND_ACTIVE = 0xB00A0A0A;
+    public static final int COLOR_BACKGROUND_ACTIVE = 0x98080808;
 
-    public static final int COLOR_CANCEL_TINT = 0x20FFFFFF;
+    public static final int COLOR_CANCEL_BACKGROUND = 0x80606060;
 
-    public static final int COLOR_SECTOR_GRADIENT_LIGHT = 0x80262626;
+    public static final int COLOR_SECTOR_GRADIENT_LIGHT = 0x80202020;
     public static final int COLOR_SECTOR_GRADIENT_DARK = 0x800C0C0C;
 
     public static final int COLOR_SECTOR_ACTIVE_FLOATING = 0x90040404;
@@ -41,14 +40,15 @@ public final class WheelRenderer {
 
     private static final int TEXT_COLOR = 0xFFFFFFFF;
     private static final float TEXT_MIN_SCALE = 0.4f;
-    private static final float TEXT_MAX_SCALE = 1.2f;
+    private static final float TEXT_DEFAULT_SCALE = 1.0f;
 
-    private static final float TEXT_COMFORT_SCALE = 0.9f;
     private static final int TEXT_MAX_LINES = 3;
 
     private static final double TEXT_BREAK_PENALTY = 8;
 
     private static final double TEXT_PADDING = 6;
+
+    private static final double TEXT_EDGE_MARGIN = 0.5;
 
     public enum IndicatorState { OFF, FULL, PARTIAL, FORCED }
 
@@ -69,30 +69,20 @@ public final class WheelRenderer {
         VertexConsumer vertices = graphics.bufferSource().getBuffer(RenderType.gui());
         Matrix4f matrix = graphics.pose().last().pose();
 
+        boolean floatingStyle = labelStyle == QuickEmotesConfig.LabelStyle.FLOATING;
+        int activeColor = floatingStyle ? COLOR_SECTOR_ACTIVE_FLOATING : COLOR_BACKGROUND_ACTIVE;
+
         for (int sector = 1; sector < layout.sectorCount(); sector++) {
             float intensity = slots.size() > sector ? slots.get(sector).indicatorIntensity() : 0f;
-            double startDeg = layout.startAngleDeg(sector);
-            double endDeg = layout.endAngleDeg(sector);
-
-            if (labelStyle == QuickEmotesConfig.LabelStyle.FLOATING) {
-                int light = FastColor.ARGB32.lerp(intensity, COLOR_SECTOR_GRADIENT_LIGHT, COLOR_SECTOR_ACTIVE_FLOATING);
-                int dark = FastColor.ARGB32.lerp(intensity, COLOR_SECTOR_GRADIENT_DARK, COLOR_SECTOR_ACTIVE_FLOATING);
-                emitGradientAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, WheelAnim.mulAlpha(light, alpha), WheelAnim.mulAlpha(dark, alpha));
-            } else {
-                int background = FastColor.ARGB32.lerp(intensity, COLOR_BACKGROUND, COLOR_BACKGROUND_ACTIVE);
-                emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                        startDeg, endDeg, WheelAnim.mulAlpha(background, alpha));
-            }
+            int background = FastColor.ARGB32.lerp(intensity, sectorBaseColor(sector, layout.sectorCount()), activeColor);
+            emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
+                    layout.startAngleDeg(sector), layout.endAngleDeg(sector),
+                    WheelAnim.mulAlpha(background, alpha));
         }
 
         emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
                 layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
-                WheelAnim.mulAlpha(COLOR_BACKGROUND, alpha));
-
-        emitAnnulus(vertices, matrix, centerX, centerY, layout.centerHoleRadius(), layout.outerRadius(),
-                layout.startAngleDeg(WheelLayout.CANCEL_SECTOR), layout.endAngleDeg(WheelLayout.CANCEL_SECTOR),
-                WheelAnim.mulAlpha(COLOR_CANCEL_TINT, alpha));
+                WheelAnim.mulAlpha(COLOR_CANCEL_BACKGROUND, alpha));
 
         if (hoverAlpha > 0.004f) {
             int color = FastColor.ARGB32.lerp(hoverRedness, COLOR_HIGHLIGHT, COLOR_CANCEL);
@@ -129,6 +119,12 @@ public final class WheelRenderer {
         }
     }
 
+    /** 从「取消所有表情」扇区逆时针数，表情扇区按深-浅-深-浅交替。 */
+    private static int sectorBaseColor(final int sector, final int sectorCount) {
+        int stepsCounterClockwise = sectorCount - 1 - sector;
+        return (stepsCounterClockwise & 1) == 0 ? COLOR_SECTOR_GRADIENT_DARK : COLOR_SECTOR_GRADIENT_LIGHT;
+    }
+
     private static void emitAnnulus(final VertexConsumer vertices, final Matrix4f matrix,
                                     final int centerX, final int centerY,
                                     final double innerRadius, final double outerRadius,
@@ -143,29 +139,6 @@ public final class WheelRenderer {
             emitQuad(vertices, matrix, centerX, centerY, innerRadius, outerRadius,
                     (float) Math.cos(angle), (float) Math.sin(angle),
                     (float) Math.cos(next), (float) Math.sin(next), argb, argb);
-            angle = next;
-        }
-    }
-
-    private static void emitGradientAnnulus(final VertexConsumer vertices, final Matrix4f matrix,
-                                            final int centerX, final int centerY,
-                                            final double innerRadius, final double outerRadius,
-                                            final double startDeg, final double endDeg,
-                                            final int fromArgb, final int toArgb) {
-        double span = endDeg - startDeg;
-        int steps = Math.max(1, (int) Math.ceil(span / 4.0));
-        double step = Math.toRadians(span / steps);
-        double angle = Math.toRadians(startDeg);
-
-        for (int i = 0; i < steps; i++) {
-            double next = angle + step;
-            float tA = i / (float) steps;
-            float tB = (i + 1) / (float) steps;
-            emitQuad(vertices, matrix, centerX, centerY, innerRadius, outerRadius,
-                    (float) Math.cos(angle), (float) Math.sin(angle),
-                    (float) Math.cos(next), (float) Math.sin(next),
-                    FastColor.ARGB32.lerp(tA, fromArgb, toArgb),
-                    FastColor.ARGB32.lerp(tB, fromArgb, toArgb));
             angle = next;
         }
     }
@@ -233,67 +206,61 @@ public final class WheelRenderer {
                                        final int sector, final String label, final int textColor,
                                        final float geometryScale) {
         Font font = Minecraft.getInstance().font;
-        double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
-        boolean flipped = Math.cos(centerRad) < 0;
 
-        double innerRadius = layout.centerHoleRadius() + TEXT_PADDING;
-        double outerRadius = layout.bandInnerRadius() - TEXT_PADDING;
-        double available = outerRadius - innerRadius;
-        if (available <= 0) {
+        double actualInner = layout.centerHoleRadius() + TEXT_PADDING;
+        double actualOuter = layout.bandInnerRadius() - TEXT_PADDING;
+        if (actualOuter <= actualInner) {
             return;
         }
 
         float fitFactor = Math.max(geometryScale, 0.05f);
         double nominalInner = layout.centerHoleRadius() / fitFactor + TEXT_PADDING;
         double nominalOuter = layout.bandInnerRadius() / fitFactor - TEXT_PADDING;
-        double nominalAvailable = nominalOuter - nominalInner;
-        if (nominalAvailable <= 0) {
+        if (nominalOuter <= nominalInner) {
             return;
         }
-        FittedText fitted = fitText(font, label, nominalAvailable, nominalInner, layout.sectorDegrees());
-        List<String> lines = fitted.lines();
+
+        double centerRad = Math.toRadians(layout.centerAngleDeg(sector));
+        double halfAngle = Math.toRadians(Math.min(layout.sectorDegrees(), 180.0)) / 2.0;
+        FittedText fitted = fitHorizontal(font, label, nominalInner, nominalOuter, centerRad, halfAngle);
         float scale = fitted.scale() * fitFactor;
-        double blockHeight = lines.size() * font.lineHeight * scale;
+
+        List<String> lines = fitted.lines();
+        double anchorRadius = fitted.radius() * fitFactor;
+        double anchorX = centerX + Math.cos(centerRad) * anchorRadius;
+        double anchorY = centerY + Math.sin(centerRad) * anchorRadius;
 
         PoseStack pose = graphics.pose();
         pose.pushPose();
-        pose.translate(centerX, centerY, 0);
-        pose.mulPose(new Quaternionf().rotationZ(flipped ? (float) (centerRad + Math.PI) : (float) centerRad));
+        pose.translate(anchorX, anchorY, 0);
+        pose.scale(scale, scale, 1f);
 
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-
-            if (font.width(line) * fitted.scale() > nominalAvailable + 1.0e-3) {
-                String ellipsis = "…";
-                int maxWidth = (int) Math.floor(nominalAvailable / fitted.scale()) - font.width(ellipsis);
-                if (maxWidth > 0) {
-                    line = font.plainSubstrByWidth(line, maxWidth) + ellipsis;
-                }
-            }
-
-            double lineWidth = font.width(line) * scale;
-            double halfGap = (available - lineWidth) / 2.0;
-
-            double along = flipped ? -(outerRadius - halfGap) : innerRadius + halfGap;
-            double across = -blockHeight / 2.0 + i * font.lineHeight * scale;
-
-            pose.pushPose();
-            pose.translate(along, across, 0);
-            pose.scale(scale, scale, 1);
-            graphics.drawString(font, line, 0, 0, textColor, true);
-            pose.popPose();
+        double y = -lines.size() * font.lineHeight / 2.0;
+        for (String line : lines) {
+            graphics.drawString(font, line, (int) Math.round(-font.width(line) / 2.0), (int) Math.round(y),
+                    textColor, true);
+            y += font.lineHeight;
         }
 
         pose.popPose();
     }
 
-    private record FittedText(List<String> lines, float scale) { }
+    private record FittedText(List<String> lines, float scale, double radius) { }
 
-    private static FittedText fitText(final Font font, final String label, final double available,
-                                      final double innerRadius, final double sectorDegrees) {
-        FittedText best = null;
+    private record Placement(float scale, double radius) { }
 
-        boolean preferWrap = label.chars().anyMatch(Character::isWhitespace);
+    private static FittedText fitHorizontal(final Font font, final String label,
+                                            final double rInner, final double rOuter,
+                                            final double centerRad, final double halfAngle) {
+        double ux = Math.cos(centerRad);
+        double uy = Math.sin(centerRad);
+        double cosHalf = Math.cos(halfAngle);
+        double cosHalfSq = cosHalf * cosHalf;
+        double desired = centroidRadius(rInner, rOuter, halfAngle);
+
+        FittedText wrapped = null;
+        FittedText shrunk = null;
+        Placement fallback = null;
 
         for (int lineCount = 1; lineCount <= TEXT_MAX_LINES; lineCount++) {
             List<String> lines = splitBalanced(font, label, lineCount);
@@ -306,28 +273,154 @@ public final class WheelRenderer {
                 widest = Math.max(widest, font.width(line));
             }
 
-            float scale = (float) Mth.clamp(available / widest, TEXT_MIN_SCALE, TEXT_MAX_SCALE);
+            Placement placement = bestPlacement(font, widest, lineCount * font.lineHeight,
+                    rInner, rOuter, ux, uy, cosHalfSq, desired);
 
-            double chordDegrees = Math.min(sectorDegrees, 180.0);
-            double chord = 2 * innerRadius * Math.sin(Math.toRadians(chordDegrees) / 2);
-            if (lineCount * font.lineHeight * scale > chord) {
-                continue;
+            if (placement.scale() >= TEXT_DEFAULT_SCALE) {
+                if (wrapped == null) {
+                    wrapped = new FittedText(lines, TEXT_DEFAULT_SCALE, placement.radius());
+                }
+            } else if (placement.scale() >= TEXT_MIN_SCALE) {
+                if (shrunk == null || placement.scale() > shrunk.scale() * 1.03f) {
+                    shrunk = new FittedText(lines, placement.scale(), placement.radius());
+                }
             }
 
-            if (best == null || scale > best.scale()) {
-                best = new FittedText(lines, scale);
-            }
-
-            if (scale >= TEXT_MAX_SCALE) {
-                break;
-            }
-
-            if ((!preferWrap || lineCount > 1) && scale >= TEXT_COMFORT_SCALE) {
-                break;
+            if (fallback == null || placement.scale() > fallback.scale()) {
+                fallback = placement;
             }
         }
 
-        return best != null ? best : new FittedText(List.of(label), TEXT_MIN_SCALE);
+        if (wrapped != null) {
+            return wrapped;
+        }
+        if (shrunk != null) {
+            return shrunk;
+        }
+
+        int chars = (int) Math.floor(font.width(label) * fallback.scale() / TEXT_MIN_SCALE) - font.width("…");
+        String clipped = chars > 0 ? font.plainSubstrByWidth(label, chars) + "…" : label;
+        return new FittedText(List.of(clipped), TEXT_MIN_SCALE, fallback.radius());
+    }
+
+    private static Placement bestPlacement(final Font font, final int widest, final double blockHeight,
+                                           final double rInner, final double rOuter,
+                                           final double ux, final double uy, final double cosHalfSq,
+                                           final double desired) {
+        double lo = rInner + 1.0;
+        double hi = rOuter - 1.0;
+        if (hi <= lo) {
+            return new Placement(0f, (rInner + rOuter) * 0.5);
+        }
+
+        final double invPhi = 0.6180339887498949;
+        double c = hi - invPhi * (hi - lo);
+        double d = lo + invPhi * (hi - lo);
+        float fc = maxScaleAt(widest, blockHeight, c, ux, uy, cosHalfSq, rInner, rOuter);
+        float fd = maxScaleAt(widest, blockHeight, d, ux, uy, cosHalfSq, rInner, rOuter);
+
+        for (int i = 0; i < 22; i++) {
+            if (fc > fd) {
+                hi = d;
+                d = c;
+                fd = fc;
+                c = hi - invPhi * (hi - lo);
+                fc = maxScaleAt(widest, blockHeight, c, ux, uy, cosHalfSq, rInner, rOuter);
+            } else {
+                lo = c;
+                c = d;
+                fc = fd;
+                d = lo + invPhi * (hi - lo);
+                fd = maxScaleAt(widest, blockHeight, d, ux, uy, cosHalfSq, rInner, rOuter);
+            }
+        }
+
+        double radius = (lo + hi) * 0.5;
+        float scale = maxScaleAt(widest, blockHeight, radius, ux, uy, cosHalfSq, rInner, rOuter);
+
+        // 接近默认字号时，在峰值附近找一个能真正按默认字号放下的位置，避免亚像素缩放
+        if (scale >= TEXT_DEFAULT_SCALE - 0.01f) {
+            final double halfWindow = 1.5;
+            for (int i = 0; i <= 30; i++) {
+                double candidate = radius - halfWindow + 2.0 * halfWindow * i / 30.0;
+                if (candidate >= rInner && candidate <= rOuter
+                        && fitsAt(widest, blockHeight, TEXT_DEFAULT_SCALE, candidate,
+                        ux, uy, cosHalfSq, rInner, rOuter)) {
+                    scale = TEXT_DEFAULT_SCALE;
+                    radius = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (fitsAt(widest, blockHeight, Math.min(scale, TEXT_DEFAULT_SCALE), desired,
+                ux, uy, cosHalfSq, rInner, rOuter)) {
+            radius = desired;
+        }
+
+        return new Placement(scale, radius);
+    }
+
+    private static float maxScaleAt(final int widest, final double blockHeight, final double radius,
+                                    final double ux, final double uy, final double cosHalfSq,
+                                    final double rInner, final double rOuter) {
+        if (fitsAt(widest, blockHeight, TEXT_DEFAULT_SCALE, radius, ux, uy, cosHalfSq, rInner, rOuter)) {
+            return TEXT_DEFAULT_SCALE;
+        }
+
+        float low = 0f;
+        float high = TEXT_DEFAULT_SCALE;
+        for (int i = 0; i < 12; i++) {
+            float mid = (low + high) * 0.5f;
+            if (fitsAt(widest, blockHeight, mid, radius, ux, uy, cosHalfSq, rInner, rOuter)) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    }
+
+    private static boolean fitsAt(final int widest, final double blockHeight, final float scale,
+                                  final double anchorRadius, final double ux, final double uy,
+                                  final double cosHalfSq, final double rInner, final double rOuter) {
+        return rectFits(ux * anchorRadius, uy * anchorRadius,
+                widest * scale / 2.0 + TEXT_EDGE_MARGIN,
+                blockHeight * scale / 2.0 + TEXT_EDGE_MARGIN,
+                ux, uy, cosHalfSq, rInner, rOuter);
+    }
+
+    /** 水平文本块的四角都必须落在环带内，且位于扇区夹角内。 */
+    private static boolean rectFits(final double cx, final double cy,
+                                    final double halfWidth, final double halfHeight,
+                                    final double ux, final double uy, final double cosHalfSq,
+                                    final double rInner, final double rOuter) {
+        double minRadiusSq = rInner * rInner;
+        double maxRadiusSq = rOuter * rOuter;
+
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                double x = cx + sx * halfWidth;
+                double y = cy + sy * halfHeight;
+                double radiusSq = x * x + y * y;
+                if (radiusSq < minRadiusSq || radiusSq > maxRadiusSq) {
+                    return false;
+                }
+
+                double dot = x * ux + y * uy;
+                if (dot < 0 || dot * dot < radiusSq * cosHalfSq) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static double centroidRadius(final double rInner, final double rOuter, final double halfAngle) {
+        double angle = Math.max(halfAngle, 1.0e-4);
+        double radial = (2.0 / 3.0) * (rOuter * rOuter * rOuter - rInner * rInner * rInner)
+                / (rOuter * rOuter - rInner * rInner);
+        return radial * Math.sin(angle) / angle;
     }
 
     private static List<String> splitBalanced(final Font font, final String text, final int lineCount) {
