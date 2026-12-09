@@ -76,8 +76,8 @@ public final class DragonPreview {
     private static final int PREVIEW_PADDING = 96;
     private static final int PREVIEW_MIN_WIDTH = 320;
     private static final int PREVIEW_MIN_HEIGHT = 360;
-    /** 预览内动画过渡（tick）：切目标/切换表情时平滑，而不是瞬间换姿势 */
-    private static final int PREVIEW_TRANSITION_TICKS = 3;
+    /** 站桩（main）切回时的过渡 tick；表情槽与 DS 一致使用 0 tick */
+    private static final int PREVIEW_TRANSITION_TICKS = 2;
 
     private DragonPreview() { }
 
@@ -330,7 +330,8 @@ public final class DragonPreview {
      * GeckoLib 5 的过渡与 4 不同：{@code transitionTicks > 0} 会在新动画前插一个过渡段。
      * 如果控制器没有上一段动画（刚 reset / 第一次播放 / 槽位刚清空），这个过渡段会
      * “从新动画首帧插值回站桩”，然后跳回新动画——表现为闪回。
-     * DS 自家 UI 假龙用 {@code wasReset ? 0 : 2} 规避；这里按控制器是否真有上一帧姿势动态选择。
+     * DS 自家 UI 假龙用 {@code wasReset ? 0 : 2} 规避；表情槽与 DS 原版一致用 0，
+     * 站桩按是否真有上一帧姿势在 0 / 2 之间选择。
      */
     private static void updatePreviewTransitionTicks() {
         if (dragon == null) {
@@ -340,10 +341,11 @@ public final class DragonPreview {
         if (manager == null) {
             return;
         }
+        // 表情槽与 DS 原版一致：0 tick，直接切换
         for (int slot = 0; slot < EMOTE_SLOTS; slot++) {
             AnimationController<DragonEntity> controller = manager.getAnimationControllers().get("emote_" + slot);
             if (controller != null) {
-                controller.setTransitionTicks(hasPreviousPose(controller) ? PREVIEW_TRANSITION_TICKS : 0);
+                controller.setTransitionTicks(0);
             }
         }
         if (dragon.mainAnimationController != null) {
