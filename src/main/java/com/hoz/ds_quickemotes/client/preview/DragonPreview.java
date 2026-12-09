@@ -26,7 +26,6 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -188,7 +187,7 @@ public final class DragonPreview {
         // 控制器里旧模型的播放记录会让"重新应用 idle"被静默吞掉、继续用旧动画对象套新骨架（错误拼接）。
         // 检测资源变化并在渲染前强制重应用 + 解锁去重（本帧 predicate 即生效）
         Identifier animationResource = DragonSurvivalClient.DRAGON_MODEL.getAnimationResource(dragon);
-        if (!Objects.equals(lastAnimationResource, animationResource)) {
+        if (lastAnimationResource != null && !lastAnimationResource.equals(animationResource)) {
             if (!currentTarget.isEmpty()) {
                 reapplyTarget();
             } else if (dragon.mainAnimationController != null) {
@@ -301,29 +300,13 @@ public final class DragonPreview {
                 // 这样站桩不占 4 个表情槽，4 成员组合可以按顺序完整应用；也不再受附属模型姿态拟合影响。
                 controllers.remove("main");
                 AnimationController<DragonEntity> idleMain = new AnimationController<>("main", 2, state -> {
-                    boolean lockHead = false;
-                    boolean lockTail = false;
-                    boolean nonBlend = false;
                     for (DragonEmote emote : getCurrentlyPlayingEmotes()) {
                         if (emote != null && !emote.blend()) {
-                            nonBlend = true;
-                            lockHead |= emote.locksHead();
-                            lockTail |= emote.locksTail();
+                            // 必须清掉 idle 的播放记录：否则表情结束时 setAndContinue(IDLE_RAW)
+                            // 会被同名去重吞掉，控制器停在旧时间点，出现“先闪回再到位”
+                            state.controller().reset();
+                            return PlayState.STOP;
                         }
-                    }
-                    neckLocked = lockHead;
-                    tailLocked = lockTail;
-
-                    if (nonBlend) {
-                        // 必须清掉 idle 的播放记录：否则表情结束时 setAndContinue(IDLE_RAW)
-                        // 会被同名去重吞掉，控制器停在旧时间点，出现“先闪回再到位”
-                        state.controller().reset();
-                        return PlayState.STOP;
-                    }
-
-                    // 动画资源未就绪时控制器会没有活动动画点；清掉同名去重记录，下一帧强制重新加载
-                    if (state.controller().getCurrentAnimationPoint() == null) {
-                        state.controller().reset();
                     }
                     return state.setAndContinue(IDLE_RAW);
                 });
