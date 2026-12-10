@@ -12,12 +12,21 @@ public final class QuickEmoteKeybinds {
     public static final KeyMapping.Category CATEGORY =
             new KeyMapping.Category(Identifier.fromNamespaceAndPath("ds_quickemotes", "main"));
 
+    /** 通用轮盘键：打开配置指定的轮盘 */
+    public static final KeyMapping UNIVERSAL_WHEEL = new KeyMapping(
+            "key.ds_quickemotes.universal_wheel",
+            KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_Z,
+            CATEGORY
+    );
+
     /** 按住 = 快捷轮盘；按住修饰键 + 此键 = 完整轮盘 */
     public static final KeyMapping QUICK_WHEEL = new KeyMapping(
             "key.ds_quickemotes.quick_wheel",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_Z,
+            GLFW.GLFW_KEY_UNKNOWN,
             CATEGORY
     );
 
@@ -26,7 +35,7 @@ public final class QuickEmoteKeybinds {
             "key.ds_quickemotes.full_wheel",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_X,
+            GLFW.GLFW_KEY_UNKNOWN,
             CATEGORY
     );
 
@@ -35,7 +44,7 @@ public final class QuickEmoteKeybinds {
             "key.ds_quickemotes.modifier",
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_LEFT_CONTROL,
+            GLFW.GLFW_KEY_UNKNOWN,
             CATEGORY
     );
 
@@ -43,6 +52,7 @@ public final class QuickEmoteKeybinds {
 
     public static void register(final RegisterKeyMappingsEvent event) {
         event.registerCategory(CATEGORY);
+        event.register(UNIVERSAL_WHEEL);
         event.register(QUICK_WHEEL);
         event.register(FULL_WHEEL);
         event.register(MODIFIER);

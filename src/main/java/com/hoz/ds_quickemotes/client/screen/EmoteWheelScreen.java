@@ -60,9 +60,12 @@ public class EmoteWheelScreen extends Screen {
     private WheelMode latestTrigger;
     private boolean quickHeld;
     private boolean fullHeld;
+    private boolean universalHeld;
     private boolean modifierHeld;
     private long triggerPressMs;
     private boolean stayMode;
+    private final boolean openedByUniversal;
+    private TriggerKey latestKey;
     private int page;
     private float pageAnim;
     private final SlideTween pageTween = new SlideTween();
@@ -78,11 +81,14 @@ public class EmoteWheelScreen extends Screen {
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
+    private SimpleButton modeButton;
     /** 完整轮盘：把当前正在使用的表情存为新组合（快捷轮盘没有此按钮） */
     private SimpleButton saveComboButton;
 
     // 开屏/关屏动画（屏幕实例每轮新建 → 状态天然重置）
     private enum Phase { OPENING, OPEN, CLOSING }
+
+    private enum TriggerKey { QUICK, FULL, UNIVERSAL }
 
     private Phase phase = Phase.OPENING;
     private long phaseStartMs = Util.getMillis();
@@ -142,12 +148,16 @@ public class EmoteWheelScreen extends Screen {
     private boolean draggingRotate;
     private boolean draggingPan;
 
-    public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld) {
+    public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld, final boolean openedByUniversal) {
         super(Component.empty());
+        this.openedByUniversal = openedByUniversal;
         this.latestTrigger = initialTrigger;
+        this.latestKey = openedByUniversal ? TriggerKey.UNIVERSAL
+                : initialTrigger == WheelMode.FULL ? TriggerKey.FULL : TriggerKey.QUICK;
         this.triggerPressMs = Util.getMillis();
-        this.quickHeld = initialTrigger == WheelMode.QUICK;
-        this.fullHeld = initialTrigger == WheelMode.FULL;
+        this.quickHeld = !openedByUniversal && initialTrigger == WheelMode.QUICK;
+        this.fullHeld = !openedByUniversal && initialTrigger == WheelMode.FULL;
+        this.universalHeld = openedByUniversal;
         this.modifierHeld = modifierHeld;
         this.mode = desiredMode();
     }
@@ -185,7 +195,7 @@ public class EmoteWheelScreen extends Screen {
         int bottomY = height / 2 + (int) wheelRadius;
 
         // 工具区（矩形排版、元素几何空隙等宽）：
-        // 第一行 [ⓘ][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
+        // 第一行 [ⓘ][轮盘模式][轮盘样式][预览锁定]；第二行 [编辑表情组合]（宽度占满第一行总宽）
         int gap = 3;
         int itemHeight = 18;
 
@@ -193,8 +203,17 @@ public class EmoteWheelScreen extends Screen {
         info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
                 mode == WheelMode.QUICK ? "ds_quickemotes.wheel.info_tooltip_quick" : "ds_quickemotes.wheel.info_tooltip_full")));
 
-        styleButton = new SimpleButton(0, 0, 80, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
+        int buttonTextInset = 8;
+        int styleWidth = Math.max(font.width(styleLabel(QuickEmotesConfig.LabelStyle.RADIAL)),
+                font.width(styleLabel(QuickEmotesConfig.LabelStyle.FLOATING))) + buttonTextInset;
+        int modeWidth = Math.max(font.width(modeLabel(WheelMode.QUICK)),
+                font.width(modeLabel(WheelMode.FULL))) + buttonTextInset;
+
+        styleButton = new SimpleButton(0, 0, styleWidth, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
         styleButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.style_tooltip")));
+
+        modeButton = new SimpleButton(0, 0, modeWidth, itemHeight, modeLabel(mode), this::toggleWheelMode);
+        modeButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.mode_tooltip")));
 
         // 预览锁定：直接读写配置项（可记忆，与配置界面同一数据源）
         SimpleToggle previewLock = new SimpleToggle(0, 0, Component.translatable("ds_quickemotes.wheel.lock_preview"), QuickEmotesConfig.PREVIEW_LOCK.get(), checked -> {
@@ -203,7 +222,8 @@ public class EmoteWheelScreen extends Screen {
         });
         previewLock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.lock_preview_tooltip")));
 
-        int rowWidth = info.getWidth() + gap + styleButton.getWidth() + gap + previewLock.getWidth();
+        int rowWidth = info.getWidth() + gap + modeButton.getWidth() + gap + styleButton.getWidth()
+                + gap + previewLock.getWidth();
         int rowX = width / 2 - rowWidth / 2;
 
         int groupGap = 3;
@@ -219,6 +239,8 @@ public class EmoteWheelScreen extends Screen {
 
         info.setPosition(rowX, rowY);
         rowX += info.getWidth() + gap;
+        modeButton.setPosition(rowX, rowY);
+        rowX += modeButton.getWidth() + gap;
         styleButton.setPosition(rowX, rowY);
         rowX += styleButton.getWidth() + gap;
         previewLock.setPosition(rowX, rowY);
@@ -233,11 +255,13 @@ public class EmoteWheelScreen extends Screen {
                 Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen()));
 
         addRenderableWidget(info);
+        addRenderableWidget(modeButton);
         addRenderableWidget(styleButton);
         addRenderableWidget(previewLock);
         addRenderableWidget(editCombos);
 
         hudWidgets.add(info);
+        hudWidgets.add(modeButton);
         hudWidgets.add(styleButton);
         hudWidgets.add(previewLock);
         hudWidgets.add(editCombos);
@@ -269,7 +293,11 @@ public class EmoteWheelScreen extends Screen {
     }
 
     private boolean latestTriggerHeld() {
-        return latestTrigger == WheelMode.QUICK ? quickHeld : fullHeld;
+        return switch (latestKey) {
+            case UNIVERSAL -> universalHeld;
+            case QUICK -> quickHeld;
+            case FULL -> fullHeld;
+        };
     }
 
     /** 热切换模式：保留当前页面做交叉淡化，按模式记忆页码并重建工具控件 */
@@ -351,6 +379,22 @@ public class EmoteWheelScreen extends Screen {
         return Component.translatable(style == QuickEmotesConfig.LabelStyle.FLOATING
                 ? "ds_quickemotes.wheel.style_floating"
                 : "ds_quickemotes.wheel.style_radial");
+    }
+
+    private void toggleWheelMode() {
+        WheelMode next = mode == WheelMode.QUICK ? WheelMode.FULL : WheelMode.QUICK;
+        if (openedByUniversal) {
+            QuickEmotesConfig.UNIVERSAL_MODE.set(next);
+            QuickEmotesConfig.SPEC.save();
+            latestTrigger = next;
+        }
+        switchMode(next);
+    }
+
+    private static Component modeLabel(final WheelMode mode) {
+        return Component.translatable(mode == WheelMode.FULL
+                ? "ds_quickemotes.wheel.mode_full"
+                : "ds_quickemotes.wheel.mode_quick");
     }
 
     @Override
@@ -836,17 +880,27 @@ public class EmoteWheelScreen extends Screen {
     public boolean keyPressed(final KeyEvent event) {
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(event);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(event);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(event);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(event);
 
         if (phase == Phase.CLOSING) {
-            if (quick || full) {
+            if (quick || full || universal) {
                 // 关屏动画期间新按下触发键 → 播完后重开；重复按键不触发
-                if (quick && !quickHeld) {
+                if (universal) {
+                    if (!universalHeld) {
+                        universalHeld = true;
+                        latestKey = TriggerKey.UNIVERSAL;
+                        noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                        triggerHeld = true;
+                    }
+                } else if (quick && !quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     triggerHeld = true;
                 } else if (full && !fullHeld) {
                     fullHeld = true;
+                    latestKey = TriggerKey.FULL;
                     noteTriggerPress(WheelMode.FULL);
                     triggerHeld = true;
                 }
@@ -859,19 +913,28 @@ public class EmoteWheelScreen extends Screen {
             return super.keyPressed(event);
         }
 
-        if (handleStayModePress(quick, full)) {
+        if (handleStayModePress(quick, full, universal)) {
             return true;
         }
 
-        if (quick || full) {
-            if (quick) {
+        if (quick || full || universal) {
+            if (universal) {
+                if (!universalHeld) {
+                    universalHeld = true;
+                    latestKey = TriggerKey.UNIVERSAL;
+                    noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                    syncMode();
+                }
+            } else if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
@@ -898,13 +961,16 @@ public class EmoteWheelScreen extends Screen {
     public boolean keyReleased(final KeyEvent event) {
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(event);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(event);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(event);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(event);
 
-        if (quick || full) {
-            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
-                    || (full && latestTrigger == WheelMode.FULL);
+        if (quick || full || universal) {
+            boolean wasLatest = universal ? latestKey == TriggerKey.UNIVERSAL
+                    : quick ? latestKey == TriggerKey.QUICK : latestKey == TriggerKey.FULL;
 
-            if (quick) {
+            if (universal) {
+                universalHeld = false;
+            } else if (quick) {
                 quickHeld = false;
             } else {
                 fullHeld = false;
@@ -972,13 +1038,16 @@ public class EmoteWheelScreen extends Screen {
         }
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(event);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(event);
 
-        if (quick || full) {
-            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
-                    || (full && latestTrigger == WheelMode.FULL);
+        if (quick || full || universal) {
+            boolean wasLatest = universal ? latestKey == TriggerKey.UNIVERSAL
+                    : quick ? latestKey == TriggerKey.QUICK : latestKey == TriggerKey.FULL;
 
-            if (quick) {
+            if (universal) {
+                universalHeld = false;
+            } else if (quick) {
                 quickHeld = false;
             } else {
                 fullHeld = false;
@@ -1057,15 +1126,23 @@ public class EmoteWheelScreen extends Screen {
         int button = event.button();
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(event);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(event);
 
         if (phase == Phase.CLOSING) {
-            if (quick && !quickHeld) {
+            if (universal && !universalHeld) {
+                universalHeld = true;
+                latestKey = TriggerKey.UNIVERSAL;
+                noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                triggerHeld = true;
+            } else if (quick && !quickHeld) {
                 quickHeld = true;
+                latestKey = TriggerKey.QUICK;
                 noteTriggerPress(WheelMode.QUICK);
                 triggerHeld = true;
             } else if (full && !fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 triggerHeld = true;
             } else if (modifier) {
@@ -1074,19 +1151,28 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
 
-        if (handleStayModePress(quick, full)) {
+        if (handleStayModePress(quick, full, universal)) {
             return true;
         }
 
-        if (quick || full) {
-            if (quick) {
+        if (quick || full || universal) {
+            if (universal) {
+                if (!universalHeld) {
+                    universalHeld = true;
+                    latestKey = TriggerKey.UNIVERSAL;
+                    noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                    syncMode();
+                }
+            } else if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
@@ -1132,7 +1218,8 @@ public class EmoteWheelScreen extends Screen {
         // 与其它交互区重叠时，扇区优先于预览拖拽。
         if ((button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
                 && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
-                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)
+                && !QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(event)) {
             WheelLayout layout = currentLayout();
             int sector = layout.sectorAt(mouseX - width / 2.0, mouseY - height / 2.0);
 
@@ -1149,7 +1236,8 @@ public class EmoteWheelScreen extends Screen {
         if (previewVisible
                 && (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
                 && !QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event)
-                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)) {
+                && !QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event)
+                && !QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(event)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 draggingRotate = true;
             } else {
@@ -1197,23 +1285,29 @@ public class EmoteWheelScreen extends Screen {
         applyHoveredAndClose();
     }
 
-    private boolean handleStayModePress(final boolean quick, final boolean full) {
-        if (!stayMode || (!quick && !full)) {
+    private boolean handleStayModePress(final boolean quick, final boolean full, final boolean universal) {
+        if (!stayMode || (!quick && !full && !universal)) {
             return false;
         }
 
-        boolean same = quick ? latestTrigger == WheelMode.QUICK : latestTrigger == WheelMode.FULL;
-        if (same) {
+        WheelMode pressed = universal ? QuickEmotesConfig.UNIVERSAL_MODE.get()
+                : quick ? WheelMode.QUICK : WheelMode.FULL;
+        if (pressed == mode) {
             closeStayMode();
             return true;
         }
 
-        if (quick) {
+        if (universal) {
+            universalHeld = true;
+            latestKey = TriggerKey.UNIVERSAL;
+        } else if (quick) {
             quickHeld = true;
+            latestKey = TriggerKey.QUICK;
         } else {
             fullHeld = true;
+            latestKey = TriggerKey.FULL;
         }
-        noteTriggerPress(quick ? WheelMode.QUICK : WheelMode.FULL);
+        noteTriggerPress(pressed);
         syncMode();
         return true;
     }

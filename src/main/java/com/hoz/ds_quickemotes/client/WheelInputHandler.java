@@ -2,6 +2,7 @@ package com.hoz.ds_quickemotes.client;
 
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.screen.EmoteWheelScreen;
+import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.KeyMapping;
@@ -22,7 +23,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKeyEvent())) {
+        if (QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(event.getKeyEvent())) {
+            openUniversal();
+        } else if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKeyEvent())) {
             openByModifier(false);
         } else if (QuickEmoteKeybinds.FULL_WHEEL.matches(event.getKeyEvent())) {
             openByModifier(true);
@@ -34,7 +37,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.QUICK_WHEEL, event.getButton())) {
+        if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.UNIVERSAL_WHEEL, event.getButton())) {
+            openUniversal();
+        } else if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.QUICK_WHEEL, event.getButton())) {
             openByModifier(false);
         } else if (QuickEmoteKeybinds.matchesMouseButton(QuickEmoteKeybinds.FULL_WHEEL, event.getButton())) {
             openByModifier(true);
@@ -45,6 +50,10 @@ public final class WheelInputHandler {
     private static void openByModifier(final boolean fullWheelKey) {
         WheelMode trigger = fullWheelKey ? WheelMode.FULL : WheelMode.QUICK;
         open(trigger, modifierHeld());
+    }
+
+    private static void openUniversal() {
+        open(QuickEmotesConfig.UNIVERSAL_MODE.get(), modifierHeld(), true);
     }
 
     /** 直接查询物理按键状态（不用 KeyMapping.isDown，避免受冲突上下文影响） */
@@ -70,6 +79,10 @@ public final class WheelInputHandler {
     }
 
     private static void open(final WheelMode initialTrigger, final boolean modifierHeld) {
-        Minecraft.getInstance().setScreen(new EmoteWheelScreen(initialTrigger, modifierHeld));
+        open(initialTrigger, modifierHeld, false);
+    }
+
+    private static void open(final WheelMode initialTrigger, final boolean modifierHeld, final boolean universal) {
+        Minecraft.getInstance().setScreen(new EmoteWheelScreen(initialTrigger, modifierHeld, universal));
     }
 }
