@@ -1,7 +1,15 @@
 package com.hoz.ds_quickemotes.client;
 
-public enum WheelMode {
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.common.TranslatableEnum;
+
+public enum WheelMode implements TranslatableEnum {
     QUICK,
 
-    FULL
+    FULL;
+
+    @Override
+    public Component getTranslatedName() {
+        return Component.translatable("ds_quickemotes.configuration.wheelMode." + name());
+    }
 }

@@ -53,9 +53,12 @@ public class EmoteWheelScreen extends Screen {
     private WheelMode latestTrigger;
     private boolean quickHeld;
     private boolean fullHeld;
+    private boolean universalHeld;
     private boolean modifierHeld;
     private long triggerPressMs;
     private boolean stayMode;
+    private final boolean openedByUniversal;
+    private TriggerKey latestKey;
     private int page;
     private float pageAnim;
     private final SlideTween pageTween = new SlideTween();
@@ -71,11 +74,14 @@ public class EmoteWheelScreen extends Screen {
     private double wheelRadius = 80;
     private boolean clickedThisSession;
     private SimpleButton styleButton;
+    private SimpleButton modeButton;
 
     private SimpleButton saveComboButton;
 
 
     private enum Phase { OPENING, OPEN, CLOSING }
+
+    private enum TriggerKey { QUICK, FULL, UNIVERSAL }
 
     private Phase phase = Phase.OPENING;
     private long phaseStartMs = Util.getMillis();
@@ -130,16 +136,16 @@ public class EmoteWheelScreen extends Screen {
     private boolean draggingRotate;
     private boolean draggingPan;
 
-    public EmoteWheelScreen(final WheelMode initialTrigger) {
-        this(initialTrigger, false);
-    }
-
-    public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld) {
+    public EmoteWheelScreen(final WheelMode initialTrigger, final boolean modifierHeld, final boolean openedByUniversal) {
         super(Component.empty());
+        this.openedByUniversal = openedByUniversal;
         this.latestTrigger = initialTrigger;
+        this.latestKey = openedByUniversal ? TriggerKey.UNIVERSAL
+                : initialTrigger == WheelMode.FULL ? TriggerKey.FULL : TriggerKey.QUICK;
         this.triggerPressMs = Util.getMillis();
-        this.quickHeld = initialTrigger == WheelMode.QUICK;
-        this.fullHeld = initialTrigger == WheelMode.FULL;
+        this.quickHeld = !openedByUniversal && initialTrigger == WheelMode.QUICK;
+        this.fullHeld = !openedByUniversal && initialTrigger == WheelMode.FULL;
+        this.universalHeld = openedByUniversal;
         this.modifierHeld = modifierHeld;
         this.mode = desiredMode();
     }
@@ -176,8 +182,17 @@ public class EmoteWheelScreen extends Screen {
         info.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable(
                 mode == WheelMode.QUICK ? "ds_quickemotes.wheel.info_tooltip_quick" : "ds_quickemotes.wheel.info_tooltip_full")));
 
-        styleButton = new SimpleButton(0, 0, 80, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
+        int buttonTextInset = 8;
+        int styleWidth = Math.max(font.width(styleLabel(QuickEmotesConfig.LabelStyle.RADIAL)),
+                font.width(styleLabel(QuickEmotesConfig.LabelStyle.FLOATING))) + buttonTextInset;
+        int modeWidth = Math.max(font.width(modeLabel(WheelMode.QUICK)),
+                font.width(modeLabel(WheelMode.FULL))) + buttonTextInset;
+
+        styleButton = new SimpleButton(0, 0, styleWidth, itemHeight, styleLabel(QuickEmotesConfig.LABEL_STYLE.get()), this::toggleLabelStyle);
         styleButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.style_tooltip")));
+
+        modeButton = new SimpleButton(0, 0, modeWidth, itemHeight, modeLabel(mode), this::toggleWheelMode);
+        modeButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.mode_tooltip")));
 
         SimpleToggle previewLock = new SimpleToggle(0, 0, Component.translatable("ds_quickemotes.wheel.lock_preview"), QuickEmotesConfig.PREVIEW_LOCK.get(), checked -> {
             QuickEmotesConfig.PREVIEW_LOCK.set(checked);
@@ -185,7 +200,8 @@ public class EmoteWheelScreen extends Screen {
         });
         previewLock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("ds_quickemotes.wheel.lock_preview_tooltip")));
 
-        int rowWidth = info.getWidth() + gap + styleButton.getWidth() + gap + previewLock.getWidth();
+        int rowWidth = info.getWidth() + gap + modeButton.getWidth() + gap + styleButton.getWidth()
+                + gap + previewLock.getWidth();
         int rowX = width / 2 - rowWidth / 2;
 
         int groupGap = 3;
@@ -201,6 +217,8 @@ public class EmoteWheelScreen extends Screen {
 
         info.setPosition(rowX, rowY);
         rowX += info.getWidth() + gap;
+        modeButton.setPosition(rowX, rowY);
+        rowX += modeButton.getWidth() + gap;
         styleButton.setPosition(rowX, rowY);
         rowX += styleButton.getWidth() + gap;
         previewLock.setPosition(rowX, rowY);
@@ -214,11 +232,13 @@ public class EmoteWheelScreen extends Screen {
                 Component.translatable("ds_quickemotes.wheel.edit_combos"), () -> minecraft.setScreen(new ComboEditorScreen()));
 
         addRenderableWidget(info);
+        addRenderableWidget(modeButton);
         addRenderableWidget(styleButton);
         addRenderableWidget(previewLock);
         addRenderableWidget(editCombos);
 
         hudWidgets.add(info);
+        hudWidgets.add(modeButton);
         hudWidgets.add(styleButton);
         hudWidgets.add(previewLock);
         hudWidgets.add(editCombos);
@@ -249,7 +269,11 @@ public class EmoteWheelScreen extends Screen {
     }
 
     private boolean latestTriggerHeld() {
-        return latestTrigger == WheelMode.QUICK ? quickHeld : fullHeld;
+        return switch (latestKey) {
+            case UNIVERSAL -> universalHeld;
+            case QUICK -> quickHeld;
+            case FULL -> fullHeld;
+        };
     }
 
     private void switchMode(final WheelMode next) {
@@ -323,6 +347,22 @@ public class EmoteWheelScreen extends Screen {
         return Component.translatable(style == QuickEmotesConfig.LabelStyle.FLOATING
                 ? "ds_quickemotes.wheel.style_floating"
                 : "ds_quickemotes.wheel.style_radial");
+    }
+
+    private void toggleWheelMode() {
+        WheelMode next = mode == WheelMode.QUICK ? WheelMode.FULL : WheelMode.QUICK;
+        if (openedByUniversal) {
+            QuickEmotesConfig.UNIVERSAL_MODE.set(next);
+            QuickEmotesConfig.SPEC.save();
+            latestTrigger = next;
+        }
+        switchMode(next);
+    }
+
+    private static Component modeLabel(final WheelMode mode) {
+        return Component.translatable(mode == WheelMode.FULL
+                ? "ds_quickemotes.wheel.mode_full"
+                : "ds_quickemotes.wheel.mode_quick");
     }
 
     @Override
@@ -750,16 +790,26 @@ public class EmoteWheelScreen extends Screen {
     public boolean keyPressed(final int keyCode, final int scanCode, final int modifiers) {
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(keyCode, scanCode);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode);
 
         if (phase == Phase.CLOSING) {
-            if (quick || full) {
-                if (quick && !quickHeld) {
+            if (quick || full || universal) {
+                if (universal) {
+                    if (!universalHeld) {
+                        universalHeld = true;
+                        latestKey = TriggerKey.UNIVERSAL;
+                        noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                        triggerHeld = true;
+                    }
+                } else if (quick && !quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     triggerHeld = true;
                 } else if (full && !fullHeld) {
                     fullHeld = true;
+                    latestKey = TriggerKey.FULL;
                     noteTriggerPress(WheelMode.FULL);
                     triggerHeld = true;
                 }
@@ -772,19 +822,28 @@ public class EmoteWheelScreen extends Screen {
             return super.keyPressed(keyCode, scanCode, modifiers);
         }
 
-        if (handleStayModePress(quick, full)) {
+        if (handleStayModePress(quick, full, universal)) {
             return true;
         }
 
-        if (quick || full) {
-            if (quick) {
+        if (quick || full || universal) {
+            if (universal) {
+                if (!universalHeld) {
+                    universalHeld = true;
+                    latestKey = TriggerKey.UNIVERSAL;
+                    noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                    syncMode();
+                }
+            } else if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
@@ -811,13 +870,16 @@ public class EmoteWheelScreen extends Screen {
     public boolean keyReleased(final int keyCode, final int scanCode, final int modifiers) {
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matches(keyCode, scanCode);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matches(keyCode, scanCode);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(keyCode, scanCode);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matches(keyCode, scanCode);
 
-        if (quick || full) {
-            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
-                    || (full && latestTrigger == WheelMode.FULL);
+        if (quick || full || universal) {
+            boolean wasLatest = universal ? latestKey == TriggerKey.UNIVERSAL
+                    : quick ? latestKey == TriggerKey.QUICK : latestKey == TriggerKey.FULL;
 
-            if (quick) {
+            if (universal) {
+                universalHeld = false;
+            } else if (quick) {
                 quickHeld = false;
             } else {
                 fullHeld = false;
@@ -884,13 +946,16 @@ public class EmoteWheelScreen extends Screen {
         }
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(button);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(button);
 
-        if (quick || full) {
-            boolean wasLatest = (quick && latestTrigger == WheelMode.QUICK)
-                    || (full && latestTrigger == WheelMode.FULL);
+        if (quick || full || universal) {
+            boolean wasLatest = universal ? latestKey == TriggerKey.UNIVERSAL
+                    : quick ? latestKey == TriggerKey.QUICK : latestKey == TriggerKey.FULL;
 
-            if (quick) {
+            if (universal) {
+                universalHeld = false;
+            } else if (quick) {
                 quickHeld = false;
             } else {
                 fullHeld = false;
@@ -963,15 +1028,23 @@ public class EmoteWheelScreen extends Screen {
     public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
         boolean quick = QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(button);
         boolean full = QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(button);
+        boolean universal = QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(button);
         boolean modifier = QuickEmoteKeybinds.MODIFIER.matchesMouse(button);
 
         if (phase == Phase.CLOSING) {
-            if (quick && !quickHeld) {
+            if (universal && !universalHeld) {
+                universalHeld = true;
+                latestKey = TriggerKey.UNIVERSAL;
+                noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                triggerHeld = true;
+            } else if (quick && !quickHeld) {
                 quickHeld = true;
+                latestKey = TriggerKey.QUICK;
                 noteTriggerPress(WheelMode.QUICK);
                 triggerHeld = true;
             } else if (full && !fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 triggerHeld = true;
             } else if (modifier) {
@@ -980,19 +1053,28 @@ public class EmoteWheelScreen extends Screen {
             return true;
         }
 
-        if (handleStayModePress(quick, full)) {
+        if (handleStayModePress(quick, full, universal)) {
             return true;
         }
 
-        if (quick || full) {
-            if (quick) {
+        if (quick || full || universal) {
+            if (universal) {
+                if (!universalHeld) {
+                    universalHeld = true;
+                    latestKey = TriggerKey.UNIVERSAL;
+                    noteTriggerPress(QuickEmotesConfig.UNIVERSAL_MODE.get());
+                    syncMode();
+                }
+            } else if (quick) {
                 if (!quickHeld) {
                     quickHeld = true;
+                    latestKey = TriggerKey.QUICK;
                     noteTriggerPress(WheelMode.QUICK);
                     syncMode();
                 }
             } else if (!fullHeld) {
                 fullHeld = true;
+                latestKey = TriggerKey.FULL;
                 noteTriggerPress(WheelMode.FULL);
                 syncMode();
             }
@@ -1097,23 +1179,29 @@ public class EmoteWheelScreen extends Screen {
         applyHoveredAndClose();
     }
 
-    private boolean handleStayModePress(final boolean quick, final boolean full) {
-        if (!stayMode || (!quick && !full)) {
+    private boolean handleStayModePress(final boolean quick, final boolean full, final boolean universal) {
+        if (!stayMode || (!quick && !full && !universal)) {
             return false;
         }
 
-        boolean same = quick ? latestTrigger == WheelMode.QUICK : latestTrigger == WheelMode.FULL;
-        if (same) {
+        WheelMode pressed = universal ? QuickEmotesConfig.UNIVERSAL_MODE.get()
+                : quick ? WheelMode.QUICK : WheelMode.FULL;
+        if (pressed == mode) {
             closeStayMode();
             return true;
         }
 
-        if (quick) {
+        if (universal) {
+            universalHeld = true;
+            latestKey = TriggerKey.UNIVERSAL;
+        } else if (quick) {
             quickHeld = true;
+            latestKey = TriggerKey.QUICK;
         } else {
             fullHeld = true;
+            latestKey = TriggerKey.FULL;
         }
-        noteTriggerPress(quick ? WheelMode.QUICK : WheelMode.FULL);
+        noteTriggerPress(pressed);
         syncMode();
         return true;
     }

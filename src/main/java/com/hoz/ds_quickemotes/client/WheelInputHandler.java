@@ -2,6 +2,7 @@ package com.hoz.ds_quickemotes.client;
 
 import com.hoz.ds_quickemotes.bridge.DSEmoteBridge;
 import com.hoz.ds_quickemotes.client.screen.EmoteWheelScreen;
+import com.hoz.ds_quickemotes.config.QuickEmotesConfig;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -21,7 +22,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKey(), event.getScanCode())) {
+        if (QuickEmoteKeybinds.UNIVERSAL_WHEEL.matches(event.getKey(), event.getScanCode())) {
+            openUniversal();
+        } else if (QuickEmoteKeybinds.QUICK_WHEEL.matches(event.getKey(), event.getScanCode())) {
             openByModifier(false);
         } else if (QuickEmoteKeybinds.FULL_WHEEL.matches(event.getKey(), event.getScanCode())) {
             openByModifier(true);
@@ -33,7 +36,9 @@ public final class WheelInputHandler {
         if (event.getAction() != GLFW.GLFW_PRESS || !canOpen()) {
             return;
         }
-        if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event.getButton())) {
+        if (QuickEmoteKeybinds.UNIVERSAL_WHEEL.matchesMouse(event.getButton())) {
+            openUniversal();
+        } else if (QuickEmoteKeybinds.QUICK_WHEEL.matchesMouse(event.getButton())) {
             openByModifier(false);
         } else if (QuickEmoteKeybinds.FULL_WHEEL.matchesMouse(event.getButton())) {
             openByModifier(true);
@@ -43,6 +48,10 @@ public final class WheelInputHandler {
     private static void openByModifier(final boolean fullWheelKey) {
         WheelMode trigger = fullWheelKey ? WheelMode.FULL : WheelMode.QUICK;
         open(trigger, modifierHeld());
+    }
+
+    private static void openUniversal() {
+        open(QuickEmotesConfig.UNIVERSAL_MODE.get(), modifierHeld(), true);
     }
 
     private static boolean modifierHeld() {
@@ -67,6 +76,10 @@ public final class WheelInputHandler {
     }
 
     private static void open(final WheelMode initialTrigger, final boolean modifierHeld) {
-        Minecraft.getInstance().setScreen(new EmoteWheelScreen(initialTrigger, modifierHeld));
+        open(initialTrigger, modifierHeld, false);
+    }
+
+    private static void open(final WheelMode initialTrigger, final boolean modifierHeld, final boolean universal) {
+        Minecraft.getInstance().setScreen(new EmoteWheelScreen(initialTrigger, modifierHeld, universal));
     }
 }

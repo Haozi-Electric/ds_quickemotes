@@ -1,5 +1,6 @@
 package com.hoz.ds_quickemotes.config;
 
+import com.hoz.ds_quickemotes.client.WheelMode;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.TranslatableEnum;
@@ -21,6 +22,7 @@ public final class QuickEmotesConfig {
     public static final ModConfigSpec.DoubleValue WHEEL_SIZE_MULTIPLIER;
     public static final ModConfigSpec.IntValue PAGE_SIZE;
     public static final ModConfigSpec.EnumValue<LabelStyle> LABEL_STYLE;
+    public static final ModConfigSpec.EnumValue<WheelMode> UNIVERSAL_MODE;
     public static final ModConfigSpec.BooleanValue PREVIEW_LOCK;
 
     public static final ModConfigSpec.BooleanValue CLICK_TO_STAY;
@@ -49,6 +51,11 @@ public final class QuickEmotesConfig {
                 .comment("Label layout: RADIAL = along sectors; FLOATING = horizontal labels outside the wheel")
                 .translation("ds_quickemotes.configuration.wheel.labelStyle")
                 .defineEnum("labelStyle", LabelStyle.RADIAL);
+        UNIVERSAL_MODE = builder
+                .comment("Wheel opened by the universal wheel key; also updated by the mode switch button "
+                        + "when the wheel was opened with that key")
+                .translation("ds_quickemotes.configuration.wheel.universalMode")
+                .defineEnum("universalMode", WheelMode.FULL);
         PREVIEW_LOCK = builder
                 .comment("Preview lock: keep the last previewed emote after the cursor leaves the sector "
                         + "(hover \"Cancel all emotes\" to reset)")
